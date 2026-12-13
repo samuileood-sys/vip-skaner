@@ -1,9 +1,9 @@
-/* ВИП Скенер 1.1.0: приложението на телефона за производството на ВИП Огледала.
+/* ВИП Скенер 1.2.0: приложението на телефона за производството на ВИП Огледала.
    В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.1.0';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“
+  var VERSION = '1.2.0';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -354,22 +354,59 @@
     if (S.list && S.list.at) parts.push('към ' + S.list.at);
     $('waitMore').textContent = parts.join(' · ');
     // месеците за ръчното търсене
-    var sel = $('manMonth'), want = (S.list && S.list.months) || lastMonths();
-    if (Array.prototype.map.call(sel.options, function (o) { return o.value; }).join() !== want.slice().reverse().map(ymOf).join()) {
+    var sel = $('manMonth'), want = lastMonths(6);
+    ((S.list && S.list.months) || []).forEach(function (s) { if (want.indexOf(s) === -1) want.push(s); });   // и следващият, ако вече го има
+    want.sort(function (a, b) { return ymOf(a) < ymOf(b) ? -1 : 1; });
+    var vals = [''].concat(want.slice().reverse().map(ymOf));   // „всички“ = търси в телефона; месец = направо в таблицата
+    if (Array.prototype.map.call(sel.options, function (o) { return o.value; }).join() !== vals.join()) {
+      var was = sel.value;
       clear(sel);
+      var o0 = el('option', '', 'всички'); o0.value = ''; sel.appendChild(o0);
       want.slice().reverse().forEach(function (s) { var o = el('option', '', monLabel(s).split(' ')[0]); o.value = ymOf(s); sel.appendChild(o); });
+      sel.value = vals.indexOf(was) > -1 ? was : '';
     }
+    renderSug();   // предложенията по новия списък
   }
-  function lastMonths() {
+  function lastMonths(cnt) {
     var d = new Date(), out = [];
-    for (var k = 2; k >= 0; k--) { var x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push('ПОРЪЧКИ ' + MONTHS[x.getMonth()] + '-' + x.getFullYear()); }
+    for (var k = (cnt || 3) - 1; k >= 0; k--) { var x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push('ПОРЪЧКИ ' + MONTHS[x.getMonth()] + '-' + x.getFullYear()); }
     return out;
   }
+  /** Поръчките от списъка в телефона с този № (160 → 160, 160-1, 160-2 във всеки месец), най-новият месец първи. */
+  function listMatches(n, ym) {
+    if (!n) return [];
+    var exact = n.indexOf('-') > -1;
+    return ((S.list && S.list.items) || []).filter(function (i) { return (exact ? i.n === n : i.n.split('-')[0] === n) && (!ym || ymOf(i.s) === ym); })
+      .sort(function (a, b) {
+        return ymOf(b.s) < ymOf(a.s) ? -1 : ymOf(b.s) > ymOf(a.s) ? 1 : a.n.localeCompare(b.n, 'bg', { numeric: true });
+      });
+  }
+  function renderSug() {
+    var box = $('manSug'); clear(box);
+    var n = normNum($('manNum').value), ym = $('manMonth').value, m = listMatches(n, ym);
+    m.slice(0, 8).forEach(function (i) {
+      var b = el('button', 'li');
+      b.appendChild(el('span', '', '№' + i.n + ' ' + monShort(i.s) + (i.lb ? ' · ' + i.lb : '')));
+      b.appendChild(el('span', 'r', i.st || 'празно'));
+      b.onclick = function () { $('manNum').blur(); openCard({ num: i.n, ym: ymOf(i.s) }); };
+      box.appendChild(b);
+    });
+    if (m.length > 8) box.appendChild(el('div', 'muted', '+ ' + (m.length - 8) + ' още: напиши и подномера (160-2)'));
+    if (n && !m.length) box.appendChild(el('div', 'muted', ym ? 'Не е сред неопакованите: „Покажи“ я търси в таблицата.'
+                                                             : 'Не е сред неопакованите. Опакована или стара? Избери месеца и натисни „Покажи“.'));
+    box.hidden = !box.firstChild;
+  }
+  $('manNum').addEventListener('input', renderSug);
+  $('manMonth').addEventListener('change', renderSug);
   $('manGo').onclick = function () {
     var n = normNum($('manNum').value);
-    if (!n) { $('manNum').focus(); $('manNum').value = ''; $('manNum').placeholder = 'напр. 160 или 160-1'; return; }
+    if (!n) { $('manNum').focus(); $('manNum').value = ''; $('manNum').placeholder = 'напр. 160 или 160-1'; renderSug(); return; }
+    var ym = $('manMonth').value, m = listMatches(n, ym), exact = m.filter(function (i) { return i.n === n; });
+    if (exact.length === 1) { $('manNum').blur(); openCard({ num: n, ym: ymOf(exact[0].s) }); return; }
+    if (m.length) { renderSug(); beep('warn'); return; }   // няколко: избира се от бутоните
+    if (!ym) { renderSug(); beep('warn'); $('manMonth').focus(); return; }   // извън списъка: трябва месец
     $('manNum').blur();
-    openCard({ num: n, ym: $('manMonth').value });
+    openCard({ num: n, ym: ym, man: 1 });   // опакована или стара: сървърът
   };
   $('manNum').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('manGo').click(); });
   $('todayBtn').onclick = openToday;
@@ -516,30 +553,64 @@
   // ---------------------------------------------------------------- картата
   var cardReq = null, countT0 = 0, countRaf = 0, counting = false;
   function openCard(req) {
-    cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = '';
+    cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = ''; S.pending = false; S.waitConfirm = ''; S.flash = '';
+    $('manNum').value = ''; if (!req.man) $('manMonth').value = ''; renderSug();   // избраният месец остава само при търсене по месец
     $('cardTitle').textContent = 'Зарежда…';
     $('cardSub').textContent = req.code === TEST_CODE ? 'пробен стикер' : (req._p ? '№' + req._p.num + ' · ' + monLabel(req._p.sheet) : '№' + req.num);
     $('cardHd').className = 'hd grey';
     ['cardWarn', 'cardOrd', 'cardQ', 'photoBox', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
     clear($('cardGrid'));
     show('scrCard');
+    // 1.2.0: картата веднага от списъка в телефона (всички неопаковани); сървърът проверява отзад, преди да се запише
+    var quick = cachedCard(req);
+    if (quick && !quick.queued) { S.pending = true; renderCard(quick, false); }
+    else quick = null;
     var q = { code: req.code, num: req.num, ym: req.ym };
     req.t0 = Date.now();
     api('look', q, 20000).then(function (j) {
-      if (j.level === 'update') { if (cardReq === req) askUpdate(j); return; }
+      if (j.level === 'update') { if (cardReq === req) { S.pending = false; stopCount(); askUpdate(j); } return; }
       if (j.card) jlog(req, j.card.st || 'празно', '');
       else if (j.level === 'err' || j.level === 'warn') jlog(req, '', j.title || '');
       if (cardReq !== req) return;
-      if (!j.card) { beep('err'); return result(j); }
-      renderCard(j.card, false);
+      if (!j.card) { S.pending = false; stopCount(); beep('err'); return result(j); }
+      if (quick && S.card === quick) mergeCard(j.card);
+      else { S.pending = false; renderCard(j.card, false); }
     }).catch(function (e) {
       if (e && e.handled) return;
-      var c = cachedCard(req);
+      var c = quick || cachedCard(req);
       jlog(req, c ? (c.st || 'празно') : '', 'без интернет');
       if (cardReq !== req) return;
+      if (quick && S.card === quick) { S.pending = false; S.waitConfirm = ''; S.offline = true; paintAction(); return; }
       if (c) renderCard(c, true);
       else { beep('err'); result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Поръчката не е в списъка в телефона. Опитай пак, щом има интернет.' }); }
     });
+  }
+  /** Сървърът отговори, докато се вижда бързата карта. Същият статус → данните се допълват, броенето продължава;
+      ново предупреждение → броенето спира (само с натискане); друг статус → картата отначало. */
+  function mergeCard(sc) {
+    var qc = S.card, sug = sc.sug || {}, t = S.target;
+    S.pending = false;
+    var same = sc.st === qc.st && !sc.cancelled && sc.can_write !== false && sug.to === (qc.sug || {}).to &&
+               (t === sug.to || (sug.opts || []).indexOf(t) > -1);
+    if (!same) {   // картата отначало по таблицата; направената снимка остава, ако е за същата стъпка
+      var keepT = S.target, keepP = S.photo;
+      S.waitConfirm = ''; S.card = sc; S.offline = false; S.skip = false;
+      S.target = sug.to || '';
+      S.photo = keepP && S.target === keepT && needPhotoFor(sc.st, S.target) ? keepP : '';
+      S.flash = sc.st !== qc.st ? 'Статусът в таблицата е „' + (sc.st || 'празно') + '“ (в телефона беше „' + (qc.st || 'празно') + '“).' : '';
+      renderInfo(sc); paintAction();
+      if (!sug.red && !sc.cancelled) beep('warn');
+      return;
+    }
+    var skip = t !== sug.to && (sug.free || []).indexOf(t) === -1;
+    var more = cardWarns(sc) > cardWarns(qc) || skip !== S.skip;
+    S.card = sc; S.skip = skip;
+    renderInfo(sc);
+    if (more) { S.waitConfirm = ''; paintAction(); return; }   // ново предупреждение: броенето спира, иска натискане
+    if (S.waitConfirm) { var a = S.waitConfirm === 'auto'; S.waitConfirm = ''; confirmSet(a); }
+  }
+  function cardWarns(c) {
+    return (c.recent && c.recent.ago < GUARD_MIN && c.recent.to ? 1 : 0) + (c.chg || []).length + (c.addon ? 1 : 0) + ((c.sug || {}).tap ? 1 : 0);
   }
   function cachedCard(req) {
     if (req.code === TEST_CODE) return null;
@@ -574,14 +645,19 @@
   function renderCard(c, offline) {
     S.card = c; S.offline = offline;
     var sug = c.sug || {};
-    S.target = sug.to || ''; S.skip = false; S.photo = '';
+    S.target = sug.to || ''; S.skip = false; S.photo = ''; S.flash = '';
+    renderInfo(c);
+    paintAction();
+  }
+  /** Само данните (без избора, снимката и броенето). */
+  function renderInfo(c) {
     $('cardTitle').textContent = c.test ? 'ПРОБЕН СТИКЕР' : '№' + c.num + ' · ' + c.mon;
     // данните
     var g = $('cardGrid'); clear(g);
     [['Продукт', c.product], ['LED', c.led], ['Посока', c.dir], ['Обработка', c.prep], ['Бележки', c.notes],
      ['Срок', c.due ? c.due + (c.left != null ? ' (' + daysText(c.left) + ')' : '') : ''], ['Статус', c.st || 'празно']]
       .forEach(function (p) { if (!p[1]) return; var d = el('div'); d.appendChild(el('b', '', p[0])); d.appendChild(el('span', '', p[1])); g.appendChild(d); });
-    var o = $('cardOrd'); clear(o);
+    var o = $('cardOrd'); clear(o); o.hidden = true; $('cardQ').hidden = true;
     if (c.sib && c.sib.length > 1) {
       o.appendChild(el('b', '', 'Поръчка №' + c.base + ': '));
       c.sib.forEach(function (s, i) {
@@ -594,7 +670,6 @@
       $('cardQ').textContent = (c.q.state ? '❓ ' + c.q.state : '') + (c.q.answer ? '\nОтговор от офиса: ' + c.q.answer : '');
       $('cardQ').hidden = false;
     }
-    paintAction();
   }
   /** Заглавието, предупреждението, снимката и бутона според избраната стъпка. */
   function paintAction() {
@@ -622,6 +697,7 @@
     }
     hd.className = 'hd ' + ({ 'Налично': 'blue', 'Готово': 'green', 'Опаковано': 'teal' })[t];
     clear(sub); sub.appendChild(document.createTextNode((c.st || 'празно') + ' → ')); sub.appendChild(el('b', '', t.toUpperCase()));
+    if (S.flash) warn.push(S.flash);
     if (sug.tap) warn.push(sug.tap);
     if (S.skip) warn.push('Прескача стъпка: от „' + (c.st || 'празно') + '“ направо към „' + t + '“.');
     if (c.recent && c.recent.ago < GUARD_MIN && c.recent.to) {
@@ -656,7 +732,8 @@
       if (!counting) return;
       var p = (Date.now() - countT0) / COUNT_MS;
       $('cntFill').style.width = Math.min(100, p * 100) + '%';
-      $('cntSmall').textContent = 'записва се само след ' + Math.max(0, Math.ceil((COUNT_MS - (Date.now() - countT0)) / 1000)) + ' сек · докосни екрана, за да спре';
+      $('cntSmall').textContent = 'записва се само след ' + Math.max(0, Math.ceil((COUNT_MS - (Date.now() - countT0)) / 1000)) + ' сек · докосни екрана, за да спре' +
+                                  (S.pending ? ' · проверява' : '');
       if (p >= 1) { counting = false; confirmSet(true); return; }
       countRaf = requestAnimationFrame(step);
     };
@@ -701,6 +778,11 @@
   function confirmSet(auto) {
     if (S.busy || !S.card || !S.target) return;
     if (needPhotoFor(S.card.st, S.target) && !S.photo) return;
+    if (S.pending) {   // бързата карта: записът чака проверката на сървъра (обикновено 2-4 сек)
+      S.waitConfirm = auto ? 'auto' : 'tap';
+      $('cnt').disabled = true; $('cntSmall').textContent = 'проверява поръчката…';
+      return;
+    }
     var c = S.card, rq = reqTarget();
     rq.sid = newSid(); rq.expect = c.st; rq.to = S.target; rq.skip = S.skip; rq.auto = !!auto; rq.chg = (c.chg || []).length;
     if (S.photo) rq.photo = S.photo;

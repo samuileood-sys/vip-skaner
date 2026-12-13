@@ -63,9 +63,10 @@
   <div id="waitMore" class="muted"></div>
   <div class="man">
     <label for="manNum">Няма баркод? Потърси поръчката:</label>
+    <div id="manSug" class="list sug" hidden></div>
     <div class="f">
-      <input id="manNum" inputmode="decimal" autocomplete="off" placeholder="160 или 160,1" maxlength="12">
-      <select id="manMonth"></select>
+      <input id="manNum" inputmode="decimal" autocomplete="off" placeholder="№, напр. 160" maxlength="12">
+      <select id="manMonth" aria-label="Месец"></select>
       <button id="manGo" class="b bk">Покажи</button>
     </div>
   </div>
