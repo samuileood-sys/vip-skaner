@@ -1,0 +1,90 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:#fff;color:#1d1d1b;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px;
+  display:flex;flex-direction:column;min-height:100%;padding-bottom:env(safe-area-inset-bottom)}
+[hidden]{display:none!important}
+button{font:inherit;border:0;cursor:pointer}
+input,select,textarea{font:inherit}
+.top{background:#111;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 9px;display:flex;justify-content:space-between;align-items:center;font-size:14px;position:sticky;top:0;z-index:5}
+.top b{font-size:15px;letter-spacing:.5px}
+.proba{background:#ffe08a;color:#5a4300;font-size:13px;font-weight:bold;text-align:center;padding:6px}
+.queue{background:#e7eefb;color:#1f4f9f;font-size:13px;font-weight:bold;text-align:center;padding:6px}
+.scr{flex:1;padding:12px;display:flex;flex-direction:column;gap:10px;max-width:560px;width:100%;margin:0 auto}
+h2{margin:6px 0 0;font-size:21px}
+h3{font-size:13px;margin:6px 0 0;color:#444;text-transform:uppercase;letter-spacing:.4px}
+.muted{font-size:13px;color:#666;margin:0}
+.col{display:flex;flex-direction:column;gap:8px}
+.row2{display:flex;gap:8px}
+.row2 .b{flex:1}
+.b{padding:13px 8px;border-radius:10px;font-weight:bold;font-size:15px;text-align:center}
+.b.big{padding:17px 10px;font-size:17px}
+.b.sq{flex:0 0 52px}
+.bg{background:#e6e6e6;color:#222}.bw{background:#fff0e0;color:#8a4b00}.bq{background:#e7eefb;color:#1f4f9f}.bk{background:#111;color:#fff}
+.b:disabled{opacity:.45}
+.btns{display:flex;gap:8px}.btns .b{flex:1}
+/* камера */
+.cam{position:relative;height:42vh;min-height:220px;max-height:380px;border-radius:14px;background:#2b2f33;overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam .frame{position:absolute;left:12%;right:12%;top:30%;bottom:30%;border:2px solid rgba(255,255,255,.75);border-radius:8px;pointer-events:none}
+.cam .laser{position:absolute;left:14%;right:14%;top:50%;height:2px;background:#ff3b30;box-shadow:0 0 6px #ff3b30;pointer-events:none}
+.camMsg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#eee;font-size:13px;text-shadow:0 1px 2px #000}
+.torch{position:absolute;right:8px;top:8px;width:46px;height:46px;border-radius:23px;background:rgba(0,0,0,.45);font-size:22px;color:#fff}
+.torch.on{background:#ffd60a}
+.camStart{position:absolute;inset:0;background:rgba(0,0,0,.6);color:#fff;font-weight:bold;font-size:17px}
+/* списък */
+.list{display:flex;flex-direction:column;gap:6px}
+.li{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:9px 10px;border-radius:9px;background:#f4f4f4;text-align:left;width:100%}
+.li .r{font-weight:bold;white-space:nowrap}
+.li.late{background:#fde2e0}.li.late .r{color:#b3261e}
+.li.soon{background:#fff4cc}.li.soon .r{color:#8a6200}
+.man{margin-top:auto;background:#f4f4f4;border-radius:12px;padding:10px;font-size:13px}
+.man .f{display:flex;gap:6px;margin-top:7px}
+.man input,.man select{flex:1;min-width:0;background:#fff;border:1px solid #bbb;border-radius:8px;padding:10px 8px;font-size:16px}
+.man select{flex:.9}
+/* карта */
+.hd{padding:12px 14px;color:#fff;border-radius:14px}
+.hd .n{font-size:22px;font-weight:bold;line-height:1.2}
+.hd .s{font-size:15px;margin-top:3px}
+.blue{background:#1f5fbf}.green{background:#1e8a3c}.orange{background:#e08a00}.violet{background:#5b3fa0}.red{background:#c62828}.grey{background:#5f6368}.teal{background:#00796b}
+.warn{background:#fff4cc;color:#5a4300;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:bold}
+.grid{font-size:15px;line-height:1.45}
+.grid div{display:flex;gap:8px;padding:2px 0}
+.grid b{min-width:86px;color:#777;font-weight:normal;flex:0 0 86px}
+.ord{font-size:14px;line-height:1.55;background:#f4f4f4;border-radius:10px;padding:8px 10px}
+.ord u{font-weight:bold}
+.qbox{font-size:14px;background:#e7eefb;color:#1f3f7f;border-radius:10px;padding:8px 10px;white-space:pre-wrap}
+.cnt{position:relative;overflow:hidden;border-radius:14px;background:#1e8a3c;color:#fff;text-align:center;padding:18px 8px;font-weight:bold;font-size:18px;width:100%}
+.cnt .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.25)}
+.cnt span{position:relative}
+.cnt small{display:block;position:relative;font-weight:normal;font-size:13px;margin-top:3px;opacity:.95}
+.cnt.tap{background:#111}
+.cnt:disabled{opacity:.45}
+.photoBox{display:flex;flex-direction:column;gap:8px}
+.photoBox img{width:100%;max-height:34vh;object-fit:contain;border-radius:12px;background:#f0f0f0}
+.photoBox img:not([src]),.photoBox img[src=""]{display:none}
+.ptip{font-size:14px;background:#fff4cc;border-radius:10px;padding:8px 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#f0f0f0;border-radius:18px;padding:10px 14px;font-size:15px}
+.chip.on{background:#111;color:#fff}
+textarea{width:100%;border:1px solid #bbb;border-radius:10px;padding:10px;font-size:16px}
+/* снимка */
+.shot{padding:0;background:#000;position:relative;max-width:none}
+.shot video{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.shotTip{position:absolute;left:10px;right:10px;top:10px;background:rgba(0,0,0,.55);color:#fff;border-radius:10px;padding:10px;font-size:15px;text-align:center}
+.shotBtns{position:absolute;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px}
+.shotBtns .b{flex:1}.shotBtns .big{flex:2;font-size:28px}
+.shotFile{position:absolute;left:12px;right:12px;top:40%;font-size:20px}
+/* резултат */
+.res{border-radius:16px;padding:22px 16px;color:#fff;text-align:center}
+.res .n{font-size:24px;font-weight:bold;line-height:1.25}
+.res .s{font-size:16px;margin-top:8px;line-height:1.4}
+.res.ok{background:#1e8a3c}.res.warn{background:#e08a00}.res.err{background:#c62828}.res.proba{background:#8a6d00}
+/* днес */
+.today .it{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;padding:10px 4px;border-bottom:1px solid #eee}
+.today .it i{font-style:normal;color:#777;font-size:12.5px;display:block}
+.today .it .undo{background:#fde2e0;color:#c62828;font-weight:bold;border-radius:8px;padding:9px 12px;font-size:14px}
+.today .it .so{color:#999;font-size:12.5px;white-space:nowrap}
+.gate{display:flex;flex-direction:column;gap:12px;padding-top:10px}
+.gate ol{margin:0;padding-left:22px;line-height:1.6}
+.paste{display:flex;gap:8px}.paste input{flex:1;min-width:0;border:1px solid #bbb;border-radius:8px;padding:10px;font-size:16px}
+.help p{margin:0 0 10px;font-size:15px;line-height:1.45}

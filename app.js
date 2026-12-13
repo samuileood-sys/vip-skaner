@@ -1,0 +1,895 @@
+/* ВИП Скенер 1.0.0: приложението на телефона за производството на ВИП Огледала.
+   В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
+   Всичко от сървъра се показва като текст (textContent), никога като HTML. */
+(function () {
+  'use strict';
+  var VERSION = '1.0.0';
+  var LS = 'vipska.';
+  var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
+  var TEST_CODE = '0000000000';
+  var COUNT_MS = 15000;
+  var GUARD_MIN = 30;
+  var $ = function (id) { return document.getElementById(id); };
+  var S = { server: '', key: '', name: '', mode: '', list: null, queue: [], qres: [], card: null, target: '', skip: false,
+            photo: '', online: navigator.onLine, busy: false, deferredInstall: null };
+
+  // ---------------------------------------------------------------- памет на телефона
+  function lsGet(k, def) { try { var v = localStorage.getItem(LS + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
+  function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch (e) { return false; } }   // false = пълна памет
+  function load() {
+    S.server = lsGet('server', ''); S.key = lsGet('key', ''); S.name = lsGet('name', ''); S.mode = lsGet('mode', '');
+    S.list = lsGet('list', null); S.queue = lsGet('queue', []); S.qres = lsGet('qres', []);
+  }
+  function wipe(all) {
+    ['list', 'queue', 'qres'].concat(all ? ['server', 'key', 'name', 'mode'] : []).forEach(function (k) { localStorage.removeItem(LS + k); });
+    S.list = null; S.queue = []; S.qres = [];
+    if (all) { S.server = ''; S.key = ''; S.name = ''; S.mode = ''; }
+  }
+
+  // ---------------------------------------------------------------- помощни
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function newSid() {
+    var a = new Uint8Array(6); crypto.getRandomValues(a);
+    return Date.now().toString(36) + Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function serverUrl(id) {
+    if (/^AKfycb[A-Za-z0-9_-]{20,140}$/.test(id || '')) return 'https://script.google.com/macros/s/' + id + '/exec';
+    if (id === 'local' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return 'http://' + location.hostname + ':8787/exec';
+    return '';
+  }
+  function ymOf(sheet) {
+    var up = String(sheet || ''), y = up.match(/20\d{2}/), mi = -1;
+    MONTHS.forEach(function (w, i) { if (mi < 0 && up.indexOf(w) > -1) mi = i; });
+    return y && mi > -1 ? y[0] + '-' + ('0' + (mi + 1)).slice(-2) : '';
+  }
+  function sheetOf(ym) { var m = String(ym).split('-'); return 'ПОРЪЧКИ ' + MONTHS[Number(m[1]) - 1] + '-' + m[0]; }
+  function monShort(sheet) { var ym = ymOf(sheet); return ym ? MONTHS[Number(ym.slice(5)) - 1].slice(0, 3) : ''; }
+  function monLabel(sheet) { return String(sheet || '').replace(/^ПОРЪЧКИ\s*/, '').replace('-', ' '); }
+  /** „160 1“, „160,1“ (цифрова клавиатура), „№ 160/1“, „160–1“ → „160-1“; иначе ''. Същото като skaNum_ на сървъра. */
+  function normNum(s) {
+    var t = String(s || '').replace(/№/g, ' ').trim().replace(/\s*[\/_.,\-\u2010-\u2015\s]\s*/g, '-');
+    var m = t.match(/^0*(\d{1,4})(?:-0*(\d{1,2}))?$/);
+    if (!m || !Number(m[1]) || (m[2] !== undefined && !Number(m[2]))) return '';
+    return String(Number(m[1])) + (m[2] !== undefined ? '-' + Number(m[2]) : '');
+  }
+  function luhn(d) {
+    var sum = 0;
+    for (var i = 0; i < d.length; i++) { var x = Number(d.charAt(d.length - 1 - i)); if (i % 2 === 0) { x *= 2; if (x > 9) x -= 9; } sum += x; }
+    return String((10 - sum % 10) % 10);
+  }
+  /** Баркодът от стикера: година, месец, №, под-ред, контролна цифра → {sheet, num, ym} или null. */
+  function parseCode(c) {
+    var m = /^(\d)(0[1-9]|1[0-2])(\d{4})(\d{2})(\d)$/.exec(c);
+    if (!m || luhn(c.slice(0, 9)) !== m[5]) return null;
+    var y = new Date().getFullYear(), year = y;
+    for (var k = 1; k >= -8; k--) if ((y + k) % 10 === Number(m[1])) { year = y + k; break; }
+    var base = String(Number(m[3])), sub = Number(m[4]);
+    return { sheet: 'ПОРЪЧКИ ' + MONTHS[Number(m[2]) - 1] + '-' + year, num: sub ? base + '-' + sub : base, ym: year + '-' + m[2] };
+  }
+  function daysText(l) {
+    if (l == null || isNaN(l)) return '';
+    if (l < 0) return (-l) + (l === -1 ? ' ден' : ' дни') + ' закъснение';
+    if (l === 0) return 'днес';
+    return 'остават ' + l;
+  }
+
+  // ---------------------------------------------------------------- звук и вибрация
+  var actx = null;
+  function audioUnlock() { try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {} }
+  function beep(kind) {
+    try {
+      audioUnlock();
+      var seq = kind === 'ok' ? [[1250, 0.11]] : kind === 'scan' ? [[1650, 0.07]] : kind === 'warn' ? [[700, 0.18]] : [[320, 0.22], [240, 0.3]];
+      var t = actx.currentTime;
+      seq.forEach(function (s) {
+        var o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = s[0]; o.connect(g); g.connect(actx.destination);
+        g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + s[1]);
+        o.start(t); o.stop(t + s[1]); t += s[1] + 0.06;
+      });
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(kind === 'err' ? [120, 80, 120] : kind === 'scan' ? 40 : 90); } catch (e) {}
+  }
+  document.addEventListener('touchstart', audioUnlock, { passive: true });
+  document.addEventListener('click', audioUnlock);
+
+  // ---------------------------------------------------------------- екрани
+  var SCREENS = ['scrGate', 'scrHome', 'scrCard', 'scrIssue', 'scrShot', 'scrRes', 'scrToday', 'scrHelp'];
+  var cur = '';
+  function show(id) {
+    SCREENS.forEach(function (s) { $(s).hidden = s !== id; });
+    cur = id;
+    window.scrollTo(0, 0);
+    if (id === 'scrHome') { startCamera(); wakeLock(true); } else if (id !== 'scrShot') { stopScan(); }
+    if (id !== 'scrHome' && id !== 'scrShot' && id !== 'scrCard' && id !== 'scrIssue') stopCamera();
+    renderTop();
+  }
+  function renderTop() {
+    var t = S.name ? S.name + ' · ' : '';
+    t += S.online ? '✓ онлайн' : '⚠ без връзка';
+    $('topInfo').textContent = S.key ? t : '';
+    $('probaBar').hidden = !(S.key && S.mode === 'proba');
+    $('queueBar').hidden = !S.queue.length;
+    $('queueBar').textContent = '⏳ ' + S.queue.length + (S.queue.length === 1 ? ' сканиране чака' : ' сканирания чакат') + ' връзка' +
+      (S.memFull ? ' · ПАМЕТТА Е ПЪЛНА: не затваряй приложението, докато не тръгнат' : '');
+  }
+
+  // ---------------------------------------------------------------- сървърът
+  function NetErr(msg) { this.message = msg; this.net = true; }
+  function api(op, data, timeoutMs) {
+    var url = serverUrl(S.server);
+    if (!url) return Promise.reject(new NetErr('няма адрес'));
+    var body = { kind: 'app', op: op, key: S.key, v: VERSION };
+    Object.keys(data || {}).forEach(function (k) { body[k] = data[k]; });
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeoutMs || 30000);
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body),
+                        redirect: 'follow', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                        signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new NetErr('HTTP ' + r.status); return r.text(); })
+      .then(function (txt) {
+        var j;
+        try { j = JSON.parse(txt); } catch (e) { throw new NetErr('сървърът не отговаря както трябва'); }
+        setOnline(true);
+        meta(j);
+        return j;
+      }, function (err) {
+        if (!err || !err.net) { setOnline(false); throw new NetErr('няма връзка'); }
+        throw err;
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+  function setOnline(v) { if (S.online !== v) { S.online = v; renderTop(); } }
+  function meta(j) {
+    if (j.name && j.name !== S.name) { S.name = j.name; lsSet('name', j.name); }
+    if (j.mode && j.mode !== S.mode) { S.mode = j.mode; lsSet('mode', j.mode); }
+    if (j.level === 'blocked') {
+      wipe(!!j.revoked);
+      gateBlocked(j);
+      throw { handled: true };
+    }
+    renderTop();
+  }
+
+  // ---------------------------------------------------------------- вход: активиране, инсталиране
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/.test(ua);
+  var inApp = /Viber|FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|; wv\)/i.test(ua);
+  function standalone() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+
+  function gate(o) {
+    $('gateTitle').textContent = o.title || '';
+    $('gateText').textContent = o.text || '';
+    var ol = $('gateSteps'); clear(ol);
+    (o.steps || []).forEach(function (s) { ol.appendChild(el('li', '', s)); });
+    [['gateBtn1', o.b1], ['gateBtn2', o.b2]].forEach(function (p) {
+      var b = $(p[0]); b.hidden = !p[1];
+      if (p[1]) { b.textContent = p[1].t; b.onclick = p[1].f; }
+    });
+    $('gatePaste').hidden = !o.paste;
+    $('gateNote').textContent = o.note || '';
+    show('scrGate');
+  }
+  function gateBlocked(j) {
+    gate({ title: '⛔ ' + (j.title || 'ДОСТЪПЪТ Е СПРЯН'), text: j.detail || 'Питай собственика.',
+           b1: j.revoked ? null : { t: 'Опитай пак', f: function () { boot(); } },
+           paste: !!j.revoked, note: j.revoked ? 'Ако имаш нов личен линк, постави го тук.' : '' });
+  }
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t);
+    var ta = el('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    return Promise.resolve();
+  }
+  /** Личният линк (и в текст от Viber: „Ето линка: https://…#s=…&c=…“) → {s, c} или null. Никога не гърми. */
+  function parseLink(s) {
+    var h = String(s || ''), ms = h.match(/[#&]s=([A-Za-z0-9_-]{4,160})(?=&|\s|$)/), mc = h.match(/[#&]c=([a-f0-9]{24})(?![a-f0-9])/);
+    return ms && mc ? { s: ms[1], c: mc[1] } : null;
+  }
+  function activate(link) {
+    if (!serverUrl(link.s) || !/^[a-f0-9]{24}$/.test(link.c)) {
+      gate({ title: 'ЛИНКЪТ НЕ Е ВЕРЕН', text: 'Отвори точно линка, който получи от собственика.', paste: true });
+      return;
+    }
+    gate({ title: 'Активиране…', text: 'Свързва се със сървъра.' });
+    S.server = link.s; S.key = '';
+    api('activate', { code: link.c, dev: { ua: ua.slice(0, 250) } }, 30000).then(function (j) {
+      if (j.level !== 'ok' || !j.key) {
+        S.server = lsGet('server', ''); S.key = lsGet('key', '');
+        if (S.key && serverUrl(S.server) && j.level === 'err') {   // този телефон вече е активиран: старият линк е отворен пак
+          try { history.replaceState(null, '', location.pathname); } catch (e) {}
+          goHome();
+          return;
+        }
+        if (j.level === 'retry') {   // сървърът е зает: същият линк става след малко
+          gate({ title: j.title || 'СЪРВЪРЪТ Е ЗАЕТ', text: 'Натисни „Опитай пак“ след няколко секунди.', b1: { t: 'Опитай пак', f: function () { activate(link); } } });
+          return;
+        }
+        gate({ title: j.title || 'НЕ СТАНА', text: j.detail || '', paste: true, note: 'Ако имаш друг линк, постави го тук.' });
+        return;
+      }
+      S.key = j.key; S.name = j.name; S.mode = j.mode;
+      lsSet('server', S.server); lsSet('key', S.key); lsSet('name', S.name); lsSet('mode', S.mode);
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      beep('ok');
+      if (!standalone() && !isIOS) {
+        gate({ title: '✓ ' + j.title, text: 'Сега сложи приложението на началния екран:',
+               steps: S.deferredInstall ? ['Натисни „Инсталирай“.'] : ['Натисни ⋮ горе вдясно.', 'Избери „Инсталиране на приложението“ или „Добавяне към началния екран“.'],
+               b1: S.deferredInstall ? { t: 'Инсталирай', f: installNow } : null,
+               b2: { t: 'Продължи тук', f: goHome } });
+      } else goHome();
+    }).catch(function (e) {
+      if (e && e.handled) return;
+      S.server = lsGet('server', ''); S.key = lsGet('key', '');
+      gate({ title: 'НЯМА ВРЪЗКА', text: 'Провери интернета и опитай пак.', b1: { t: 'Опитай пак', f: function () { activate(link); } } });
+    });
+  }
+  function installNow() {
+    var p = S.deferredInstall; if (!p) return goHome();
+    p.prompt();
+    p.userChoice.then(function () { S.deferredInstall = null; goHome(); }, goHome);
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.deferredInstall = e; });
+
+  function boot() {
+    load();
+    var link = parseLink(location.hash);
+    if (link) {
+      if (inApp) {
+        var full = location.href;
+        gate({ title: 'Отвори в ' + (isIOS ? 'Safari' : 'Chrome'), text: 'Този линк не работи вътре във Viber.',
+               steps: isIOS ? ['Натисни „Копирай линка“.', 'Отвори Safari и постави линка горе в адреса.'] :
+                              ['Натисни „Отвори в Chrome“.', 'Ако не стане: копирай линка и го постави в Chrome.'],
+               b1: isAndroid ? { t: 'Отвори в Chrome', f: function () {
+                 location.href = 'intent://' + full.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+               } } : { t: 'Копирай линка', f: function () { copyText(full).then(function () { $('gateNote').textContent = '✓ Копирано'; }); } },
+               b2: isAndroid ? { t: 'Копирай линка', f: function () { copyText(full).then(function () { $('gateNote').textContent = '✓ Копирано'; }); } } : null });
+        return;
+      }
+      if (isIOS && !standalone()) {
+        // на iPhone приложението на началния екран има своя памет: активираме вътре в него
+        var lk = location.href;
+        gate({ title: 'Сложи го на началния екран', text: 'На iPhone първо се добавя, после се активира:',
+               steps: ['Натисни „Копирай линка“.', 'Натисни „Сподели“ (квадрат със стрелка) долу.', 'Избери „Добави към начален екран“ → „Добави“.',
+                       'Отвори „ВИП Скенер“ от началния екран и натисни „Постави линка“.'],
+               b1: { t: 'Копирай линка', f: function () { copyText(lk).then(function () { $('gateNote').textContent = '✓ Копирано. Сега стъпка 2.'; }); } } });
+        return;
+      }
+      activate(link);
+      return;
+    }
+    if (S.key && serverUrl(S.server)) { goHome(); return; }
+    gate({ title: 'Приложението не е активирано', text: 'Всеки работник има личен линк от собственика.',
+           steps: ['Отвори личния си линк.', 'Или го копирай и натисни „Постави линка“.'],
+           b1: { t: 'Постави линка', f: pasteLink }, paste: true });
+  }
+  function pasteLink() {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (t) {
+        var l = parseLink(t);
+        if (l) activate(l); else $('gateNote').textContent = 'В копираното няма личен линк. Постави го ръчно в полето.';
+      }, function () { $('gateNote').textContent = 'Постави линка ръчно в полето (задръж пръст → Постави).'; });
+    } else $('gateNote').textContent = 'Постави линка ръчно в полето (задръж пръст → Постави).';
+  }
+  $('pasteGo').onclick = function () {
+    var l = parseLink($('pasteIn').value.trim());
+    if (l) activate(l); else $('gateNote').textContent = 'Това не е личен линк.';
+  };
+
+  // ---------------------------------------------------------------- начало
+  var listTimer = null;
+  function goHome() {
+    show('scrHome');
+    renderList();
+    refresh();
+    clearInterval(listTimer);
+    listTimer = setInterval(function () { if (cur === 'scrHome' && !document.hidden) refresh(true); }, 180000);
+    flushQueue();
+  }
+  var lastRefresh = 0;
+  function refresh(force) {
+    if (!force && Date.now() - lastRefresh < 60000) { renderList(); return Promise.resolve(); }
+    lastRefresh = Date.now();
+    return api('hello', {}, 25000).then(function (j) {
+      if (j.level === 'update') return askUpdate(j);
+      if (j.list) { S.list = j.list; lsSet('list', j.list); }
+      if (j.today) setTodayCount(j.today);
+      renderList();
+    }).catch(function () { renderList(); });
+  }
+  function setTodayCount(t) {
+    var n = t.filter(function (x) { return x.act === 'статус' && !x.undone; }).length;
+    $('todayCnt').textContent = n ? '(' + n + ')' : '';
+  }
+  function renderList() {
+    var box = $('waitList'); clear(box);
+    var items = (S.list && S.list.items) || [];
+    var nal = items.filter(function (i) { return i.st === 'Налично'; })
+      .sort(function (a, b) { return (a.l == null ? 999 : a.l) - (b.l == null ? 999 : b.l); });
+    nal.slice(0, 6).forEach(function (i) {
+      var b = el('button', 'li' + (i.l != null && i.l < 0 ? ' late' : i.l != null && i.l <= 2 ? ' soon' : ''));
+      b.appendChild(el('span', '', '№' + i.n + ' ' + monShort(i.s) + ' · ' + (i.lb || '') + (/LED|ЛЕД/i.test(i.pr) || i.led ? ' · LED' : '')));
+      b.appendChild(el('span', 'r', daysText(i.l)));
+      b.onclick = function () { openCard({ num: i.n, ym: ymOf(i.s) }); };
+      box.appendChild(b);
+    });
+    if (!items.length) box.appendChild(el('div', 'muted', S.list ? 'Няма огледала на „Налично“.' : 'Списъкът се зарежда…'));
+    var ready = items.filter(function (i) { return i.st === 'Готово'; }).length;
+    var mat = items.filter(function (i) { return ['Нова', 'Поръчано', 'МДФ/МЕТАЛ', '', '---'].indexOf(i.st) > -1; }).length;
+    var parts = [];
+    if (nal.length > 6) parts.push('+ ' + (nal.length - 6) + ' още');
+    parts.push('Готови за опаковане: ' + ready);
+    parts.push('Чакат материал: ' + mat + ' (не са в списъка)');
+    if (S.list && S.list.at) parts.push('към ' + S.list.at);
+    $('waitMore').textContent = parts.join(' · ');
+    // месеците за ръчното търсене
+    var sel = $('manMonth'), want = (S.list && S.list.months) || lastMonths();
+    if (Array.prototype.map.call(sel.options, function (o) { return o.value; }).join() !== want.slice().reverse().map(ymOf).join()) {
+      clear(sel);
+      want.slice().reverse().forEach(function (s) { var o = el('option', '', monLabel(s).split(' ')[0]); o.value = ymOf(s); sel.appendChild(o); });
+    }
+  }
+  function lastMonths() {
+    var d = new Date(), out = [];
+    for (var k = 2; k >= 0; k--) { var x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push('ПОРЪЧКИ ' + MONTHS[x.getMonth()] + '-' + x.getFullYear()); }
+    return out;
+  }
+  $('manGo').onclick = function () {
+    var n = normNum($('manNum').value);
+    if (!n) { $('manNum').focus(); $('manNum').value = ''; $('manNum').placeholder = 'напр. 160 или 160-1'; return; }
+    $('manNum').blur();
+    openCard({ num: n, ym: $('manMonth').value });
+  };
+  $('manNum').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('manGo').click(); });
+  $('todayBtn').onclick = openToday;
+  $('helpBtn').onclick = function () { $('helpVer').textContent = 'Версия ' + VERSION; show('scrHelp'); };
+  $('helpBack').onclick = goHome;
+
+  // ---------------------------------------------------------------- камера и баркод
+  var stream = null, scanning = false, idleTimer = null, lastCode = '', lastCodeAt = 0, decoding = false, angleIx = 0, torchOn = false;
+  var ANGLES = [0, 0, 12, -12, 24, -24, 36, -36];
+  var video = $('video'), cv = $('cv'), cx = cv.getContext('2d', { willReadFrequently: true });
+  var zxReady = null;
+  function zx() {
+    if (!zxReady) {
+      zxReady = Promise.resolve().then(function () {
+        if (!window.ZXingWASM) throw new Error('няма библиотека');
+        return ZXingWASM.prepareZXingModule({
+          overrides: { locateFile: function (p, prefix) { return /\.wasm$/.test(p) ? 'lib/zxing_reader.wasm' : prefix + p; } },
+          fireImmediately: true });
+      });
+    }
+    return zxReady;
+  }
+  function startCamera() {
+    if (cur !== 'scrHome') return;
+    $('camStart').hidden = true;
+    if (stream) { video.srcObject = stream; startScan(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail('Този браузър не дава камера. Ползвай „Снимай баркода“.'); return; }
+    $('camMsg').textContent = 'камерата се включва…';
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } })
+      .then(function (st) {
+        stream = st;
+        if (cur !== 'scrHome' && cur !== 'scrShot') { stopCamera(); return; }
+        video.srcObject = st;
+        var p = video.play(); if (p && p.catch) p.catch(function () {});
+        var tr = st.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+        $('torchBtn').hidden = !caps.torch;
+        var adv = [];
+        if (caps.focusMode && caps.focusMode.indexOf('continuous') > -1) adv.push({ focusMode: 'continuous' });
+        if (caps.zoom && caps.zoom.max >= 1.5) adv.push({ zoom: Math.min(2, caps.zoom.max) });
+        if (adv.length) tr.applyConstraints({ advanced: adv }).catch(function () {});
+        $('camMsg').textContent = 'насочи към баркода (10-15 см)';
+        startScan();
+      })
+      .catch(function (e) {
+        camFail(e && e.name === 'NotAllowedError' ? 'Няма разрешение за камерата. Разреши я в настройките на браузъра или ползвай „Снимай баркода“.'
+                                                  : 'Камерата не тръгна. Ползвай „Снимай баркода“.');
+      });
+  }
+  function camFail(msg) { $('camMsg').textContent = msg; $('camStart').hidden = false; $('camStart').textContent = 'Опитай пак камерата'; }
+  function stopCamera() {
+    stopScan();
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    video.srcObject = null; torchOn = false; $('torchBtn').classList.remove('on');
+  }
+  function startScan() {
+    scanning = true;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () {   // батерия: 60 сек без баркод → спира
+      if (cur === 'scrHome') { stopCamera(); $('camStart').hidden = false; $('camStart').textContent = 'Натисни, за да сканираш'; $('camMsg').textContent = ''; }
+    }, 60000);
+    zx().then(loop, function () { $('camMsg').textContent = 'Библиотеката за баркода не се зареди. Затвори и отвори приложението.'; });
+  }
+  function stopScan() { scanning = false; clearTimeout(idleTimer); }
+  function loop() {
+    if (!scanning) return;
+    if (!decoding && video.readyState >= 2 && video.videoWidth) {
+      decoding = true;
+      decodeVideo().then(function () { decoding = false; }, function () { decoding = false; });
+    }
+    setTimeout(loop, 90);
+  }
+  function decodeVideo() {
+    var vw = video.videoWidth, vh = video.videoHeight, k = angleIx++;
+    var ang = ANGLES[(k >> 1) % ANGLES.length];
+    if (k % 2) {   // всеки втори кадър: целият кадър (баркодът не е в средата)
+      var fw = Math.min(vw, 1600), fh = Math.round(vh * fw / vw);
+      return decodeFrom(video, 0, 0, vw, vh, fw, fh, ang).then(function (code) { if (code && scanning) onCode(code); });
+    }
+    var side = Math.round(Math.min(vw, vh) * 0.62);
+    var w = Math.min(side, 1100), h = w;   // средата без смаляване: тънките черти искат всяка точка
+    return decodeFrom(video, (vw - side) / 2, (vh - side) / 2, side, side, w, h, ang).then(function (code) { if (code && scanning) onCode(code); });
+  }
+  function decodeFrom(src, sx, sy, sw, sh, w, h, ang) {
+    cv.width = w; cv.height = h;
+    cx.save();
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+    cx.translate(w / 2, h / 2); if (ang) cx.rotate(ang * Math.PI / 180);
+    cx.drawImage(src, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    cx.restore();
+    var img = cx.getImageData(0, 0, w, h);
+    return ZXingWASM.readBarcodes(img, { formats: ['Code128'], tryHarder: true, tryRotate: true, tryInvert: false, maxNumberOfSymbols: 1 })
+      .then(function (res) {
+        for (var i = 0; i < res.length; i++) if (res[i].isValid && /^\d{10}$/.test(res[i].text)) return res[i].text;
+        return '';
+      });
+  }
+  $('camStart').onclick = function () { startCamera(); };
+  $('torchBtn').onclick = function () {
+    var tr = stream && stream.getVideoTracks()[0]; if (!tr) return;
+    torchOn = !torchOn;
+    tr.applyConstraints({ advanced: [{ torch: torchOn }] }).then(function () { $('torchBtn').classList.toggle('on', torchOn); }, function () { torchOn = false; });
+  };
+  // резерва: снимка на баркода (пълна разделителна способност)
+  $('photoScanBtn').onclick = function () { $('photoScanIn').value = ''; $('photoScanIn').click(); };
+  $('photoScanIn').onchange = function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    $('camMsg').textContent = 'чете снимката…';
+    Promise.all([zx(), createImageBitmap(f)]).then(function (r) {
+      var bmp = r[1], k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+      var angs = [0, 15, -15, 30, -30, 45, -45], i = 0;
+      var next = function () {
+        if (i >= angs.length) { beep('err'); result({ level: 'err', title: 'НЕ ПРОЧЕТЕ БАРКОДА', detail: 'Снимай отблизо (10-15 см), с повече светлина, или напиши № най-долу.' }); return; }
+        decodeFrom(bmp, 0, 0, bmp.width, bmp.height, w, h, angs[i++]).then(function (c) { if (c) onCode(c, true); else next(); }, next);
+      };
+      next();
+    }, function () { result({ level: 'err', title: 'СНИМКАТА НЕ СЕ ОТВОРИ', detail: '' }); });
+  };
+  var quiet = {};   // баркод → до кога камерата го пропуска (току-що записан)
+  function onCode(code, fromPhoto) {
+    var now = Date.now();
+    if (!fromPhoto && code === lastCode && now - lastCodeAt < 3000) return;
+    if (!fromPhoto && quiet[code] > now) { $('camMsg').textContent = 'този баркод е записан преди малко'; return; }
+    lastCode = code; lastCodeAt = now;
+    stopScan();
+    beep('scan');
+    if (code === TEST_CODE) { openCard({ code: code }); return; }
+    var p = parseCode(code);
+    if (!p) { beep('err'); result({ level: 'err', title: 'НЕПОЗНАТ БАРКОД', detail: 'Това не е баркод от стикер на огледало.' }); return; }
+    openCard({ code: code, _p: p });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { stopCount('броенето спря (екранът беше изключен): натисни, за да запишеш'); stopCamera(); wakeLock(false); }
+    else if (cur === 'scrHome') { startCamera(); wakeLock(true); refresh(true); }
+    else if (cur === 'scrShot') openShotCamera();
+  });
+  var wl = null;
+  function wakeLock(on) {
+    try {
+      if (on && !wl && navigator.wakeLock) navigator.wakeLock.request('screen').then(function (x) { wl = x; x.addEventListener('release', function () { wl = null; }); }, function () {});
+      if (!on && wl) { wl.release(); wl = null; }
+    } catch (e) {}
+  }
+
+  // ---------------------------------------------------------------- картата
+  var cardReq = null, countT0 = 0, countRaf = 0, counting = false;
+  function openCard(req) {
+    cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = '';
+    $('cardTitle').textContent = 'Зарежда…';
+    $('cardSub').textContent = req.code === TEST_CODE ? 'пробен стикер' : (req._p ? '№' + req._p.num + ' · ' + monLabel(req._p.sheet) : '№' + req.num);
+    $('cardHd').className = 'hd grey';
+    ['cardWarn', 'cardOrd', 'cardQ', 'photoBox', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
+    clear($('cardGrid'));
+    show('scrCard');
+    var q = { code: req.code, num: req.num, ym: req.ym };
+    api('look', q, 20000).then(function (j) {
+      if (cardReq !== req) return;
+      if (j.level === 'update') return askUpdate(j);
+      if (!j.card) { beep('err'); return result(j); }
+      renderCard(j.card, false);
+    }).catch(function (e) {
+      if (e && e.handled) return;
+      if (cardReq !== req) return;
+      var c = cachedCard(req);
+      if (c) renderCard(c, true);
+      else { beep('err'); result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Поръчката не е в списъка в телефона. Опитай пак, щом има интернет.' }); }
+    });
+  }
+  function cachedCard(req) {
+    if (req.code === TEST_CODE) return null;
+    var sheet = req._p ? req._p.sheet : sheetOf(req.ym), num = req._p ? req._p.num : req.num;
+    var it = ((S.list && S.list.items) || []).filter(function (i) { return i.s === sheet && i.n === num; })[0];
+    if (!it) return null;
+    var base = num.split('-')[0];
+    var glue = /^Лепене/.test(it.pr || '');   // „Обработка“ от таблицата = classifyPrep, както на сървъра
+    var c = { sheet: sheet, mon: monLabel(sheet), num: num, base: base, st: it.st, product: it.p, notes: it.nt, dir: it.dir, led: it.led,
+              prep: it.pr, due: it.d, left: it.l, sib: [], cancelled: false, can_write: true, q: null, recent: null, glue: glue, sug: suggest(it.st, glue) };
+    var q = S.queue.filter(function (x) { return x.op === 'set' && x.info && x.info.sheet === sheet && x.info.num === num; }).pop();
+    if (q) { c.st = q.info.to; c.sug = suggest(c.st, glue); c.queued = q.info.to; }   // следващото сканиране продължава от чакащото
+    return c;
+  }
+  var RANK = { '': 0, '---': 0, 'Нова': 0, 'Поръчано': 1, 'МДФ/МЕТАЛ': 1, 'Налично': 2, 'Готово': 3, 'Опаковано': 4 };
+  /** Снимка при „Готово“ и когато „Готово“ се прескача (направо „Опаковано“). Същото като skaNeedPhoto_. */
+  function needPhotoFor(st, t) { return t === 'Готово' || (t === 'Опаковано' && RANK[st] < 3); }
+  function photoTip(c, t) {
+    var led = /LED|ЛЕД/i.test(String(c.prep || '')) && !c.glue;
+    return (led ? 'Включи LED и снимай' : 'Снимай') + ' цялото огледало под ъгъл' + (t === 'Опаковано' ? ', преди да го опаковаш' : '') +
+           ' (да не се вижда човек в него).';
+  }
+  function suggest(st, glue) {   // същото като на сървъра (за картата без интернет); сървърът проверява пак
+    var R = { '': 0, '---': 0, 'Нова': 0, 'Поръчано': 1, 'МДФ/МЕТАЛ': 1, 'Налично': 2, 'Готово': 3 };
+    var r = R[st];
+    if (r === undefined) return { to: '', stop: 'Статус „' + st + '“: нищо за правене тук.' };
+    var to = r <= 1 ? 'Налично' : r === 2 ? 'Готово' : 'Опаковано';
+    return { to: to, opts: ['Налично', 'Готово', 'Опаковано'].filter(function (t) { return ({ 'Налично': 2, 'Готово': 3, 'Опаковано': 4 })[t] > r; }),
+             free: glue && r === 2 ? ['Опаковано'] : [],
+             tap: r === 0 ? 'Поръчката е на „' + (st || 'празно') + '“: офисът не е отбелязал „Поръчано“.' : '' };
+  }
+  function renderCard(c, offline) {
+    S.card = c; S.offline = offline;
+    var sug = c.sug || {};
+    S.target = sug.to || ''; S.skip = false; S.photo = '';
+    $('cardTitle').textContent = c.test ? 'ПРОБЕН СТИКЕР' : '№' + c.num + ' · ' + c.mon;
+    // данните
+    var g = $('cardGrid'); clear(g);
+    [['Продукт', c.product], ['LED', c.led], ['Посока', c.dir], ['Обработка', c.prep], ['Бележки', c.notes],
+     ['Срок', c.due ? c.due + (c.left != null ? ' (' + daysText(c.left) + ')' : '') : ''], ['Статус', c.st || 'празно']]
+      .forEach(function (p) { if (!p[1]) return; var d = el('div'); d.appendChild(el('b', '', p[0])); d.appendChild(el('span', '', p[1])); g.appendChild(d); });
+    var o = $('cardOrd'); clear(o);
+    if (c.sib && c.sib.length > 1) {
+      o.appendChild(el('b', '', 'Поръчка №' + c.base + ': '));
+      c.sib.forEach(function (s, i) {
+        if (i) o.appendChild(document.createTextNode(' · '));
+        o.appendChild(el(s.me ? 'u' : 'span', '', s.n + (s.me ? ' (това)' : '') + ' ' + (s.st || 'празно')));
+      });
+      o.hidden = false;
+    }
+    if (c.q && (c.q.state || c.q.answer)) {
+      $('cardQ').textContent = (c.q.state ? '❓ ' + c.q.state : '') + (c.q.answer ? '\nОтговор от офиса: ' + c.q.answer : '');
+      $('cardQ').hidden = false;
+    }
+    paintAction();
+  }
+  /** Заглавието, предупреждението, снимката и бутона според избраната стъпка. */
+  function paintAction() {
+    var c = S.card, sug = c.sug || {}, t = S.target, warn = [];
+    stopCount();
+    $('otherBox').hidden = true;
+    var hd = $('cardHd'), sub = $('cardSub');
+    if (sug.red || c.cancelled) {
+      hd.className = 'hd red'; sub.textContent = 'ОТКАЗАНА: НЕ Я РАБОТИ';
+      showWarn(sug.stop || 'Поръчката е отказана. Питай офиса.');
+      $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
+      beep('err');
+      return;
+    }
+    if (!t) {
+      hd.className = 'hd grey'; sub.textContent = c.st || 'празно';
+      showWarn(sug.stop || ''); $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
+      return;
+    }
+    if (c.can_write === false) {
+      hd.className = 'hd grey'; sub.textContent = c.st || 'празно';
+      showWarn('Поръчката е от стар месец: само показва. Статусът се сменя от офиса.');
+      $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
+      return;
+    }
+    hd.className = 'hd ' + ({ 'Налично': 'blue', 'Готово': 'green', 'Опаковано': 'teal' })[t];
+    clear(sub); sub.appendChild(document.createTextNode((c.st || 'празно') + ' → ')); sub.appendChild(el('b', '', t.toUpperCase()));
+    if (sug.tap) warn.push(sug.tap);
+    if (S.skip) warn.push('Прескача стъпка: от „' + (c.st || 'празно') + '“ направо към „' + t + '“.');
+    if (c.recent && c.recent.ago < GUARD_MIN && c.recent.to) {
+      warn.push('Последна промяна преди ' + c.recent.ago + ' мин: → „' + c.recent.to + '“' + (c.recent.by ? ' (' + c.recent.by + (c.recent.time ? ', ' + c.recent.time : '') + ')' : '') +
+                (c.recent.proba ? ', проба' : '') + '. Наистина ли вече е ' + t.toUpperCase() + '?');
+    }
+    if (S.offline) warn.push('Без връзка: данните са от списъка в телефона. Записът тръгва, щом има интернет.');
+    if (c.queued) warn.push('Вече е сканирано без интернет → „' + c.queued + '“ (чака връзка).');
+    if (c.addon) warn.push('Това е добавка, не огледало. Смени статуса само ако си сигурен.');
+    (c.chg || []).forEach(function (x) { warn.push('ОФИСЪТ ПРОМЕНИ ' + String(x.f).toUpperCase() + (x.was ? ' (преди: ' + x.was + ')' : '') + '. Провери, преди да продължиш.'); });
+    showWarn(warn.join('\n'));
+    $('otherBtn').hidden = !(sug.opts && sug.opts.length > 1);
+    var needPhoto = needPhotoFor(c.st, t);
+    $('photoBox').hidden = !needPhoto;
+    if (needPhoto) {
+      $('photoTip').textContent = photoTip(c, t);
+      $('photoPrev').src = S.photo ? 'data:image/jpeg;base64,' + S.photo : '';
+      $('photoBtn').textContent = S.photo ? '📷 Снимай пак' : '📷 СНИМАЙ';
+    }
+    var tap = warn.length > 0;
+    var b = $('cnt'); b.hidden = false; b.disabled = needPhoto && !S.photo; b.className = 'cnt' + (tap ? ' tap' : '');
+    $('cntTxt').textContent = (tap ? '✓ ДА, ' : '✓ ПОТВЪРЖДАВАМ: ') + t.toUpperCase();
+    $('cntFill').style.width = '0';
+    if (needPhoto && !S.photo) $('cntSmall').textContent = 'отключва се след снимката';
+    else if (tap) $('cntSmall').textContent = 'само с натискане';
+    else startCount();
+  }
+  function showWarn(t) { $('cardWarn').textContent = t; $('cardWarn').hidden = !t; }
+  function startCount() {
+    counting = true; countT0 = Date.now();
+    var step = function () {
+      if (!counting) return;
+      var p = (Date.now() - countT0) / COUNT_MS;
+      $('cntFill').style.width = Math.min(100, p * 100) + '%';
+      $('cntSmall').textContent = 'записва се само след ' + Math.max(0, Math.ceil((COUNT_MS - (Date.now() - countT0)) / 1000)) + ' сек · докосни екрана, за да спре';
+      if (p >= 1) { counting = false; confirmSet(true); return; }
+      countRaf = requestAnimationFrame(step);
+    };
+    countRaf = requestAnimationFrame(step);
+  }
+  function stopCount(msg) {
+    if (!counting) return;
+    counting = false; cancelAnimationFrame(countRaf);
+    $('cntFill').style.width = '0';
+    $('cntSmall').textContent = msg || 'броенето е спряно: натисни, за да запишеш';
+  }
+  $('scrCard').addEventListener('pointerdown', function (e) { if (counting && !$('cnt').contains(e.target)) stopCount(); });
+  $('cnt').onclick = function () { stopCount(' '); confirmSet(false); };
+  $('cancelBtn').onclick = function () { stopCount(); cardReq = null; goHome(); };
+  $('otherBtn').onclick = function () {
+    if (!S.card) return;   // картата още се зарежда
+    var box = $('otherBox'), sug = S.card.sug || {};
+    if (!box.hidden) { box.hidden = true; return; }
+    clear(box);
+    sug.opts.forEach(function (t) {
+      if (t === S.target) return;
+      var b = el('button', 'b bg', '→ ' + t.toUpperCase());
+      b.onclick = function () {
+        S.target = t; S.skip = t !== sug.to && (sug.free || []).indexOf(t) === -1;   // лепене без LED: направо „Опаковано“ без предупреждение
+        S.photo = needPhotoFor(S.card.st, t) ? S.photo : ''; paintAction();
+      };
+      box.appendChild(b);
+    });
+    box.hidden = false;
+  };
+  $('photoBtn').onclick = function () {
+    if (!S.card) return;
+    stopCount();
+    takePhoto(photoTip(S.card, S.target)).then(function (b64) { S.photo = b64; show('scrCard'); paintAction(); },
+                                                                   function () { show('scrCard'); paintAction(); });
+  };
+  function reqTarget() {
+    var r = cardReq || {};
+    if (r.code) return { code: r.code };
+    return { num: S.card.num, ym: ymOf(S.card.sheet) };
+  }
+  function confirmSet(auto) {
+    if (S.busy || !S.card || !S.target) return;
+    if (needPhotoFor(S.card.st, S.target) && !S.photo) return;
+    var c = S.card, rq = reqTarget();
+    rq.sid = newSid(); rq.expect = c.st; rq.to = S.target; rq.skip = S.skip; rq.auto = !!auto; rq.chg = (c.chg || []).length;
+    if (S.photo) rq.photo = S.photo;
+    send('set', rq, { num: c.num, sheet: c.sheet, from: c.st, to: S.target });
+  }
+  /** Изпраща запис; без връзка → опашката в телефона. */
+  function send(op, rq, info) {
+    S.busy = true;
+    $('cnt').disabled = true; $('cntSmall').textContent = 'записва се…';
+    api(op, rq, rq.photo ? 60000 : 30000).then(function (j) {
+      S.busy = false; lastRefresh = 0;
+      if ((j.level === 'ok' || j.level === 'warn') && rq.code) quiet[rq.code] = Date.now() + 60000;
+      if (j.level === 'update') return askUpdate(j);
+      if (j.level === 'retry') { enqueue(op, rq, info); return result({ level: 'warn', title: 'СЪРВЪРЪТ Е ЗАЕТ', detail: 'Записано в телефона. Тръгва само след малко.' }); }
+      beep(j.level === 'ok' ? 'ok' : j.level === 'warn' ? 'warn' : 'err');
+      result(j);
+    }).catch(function (e) {
+      S.busy = false;
+      if (e && e.handled) return;
+      enqueue(op, rq, info);
+      beep('warn');
+      result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Записано в телефона (№' + (info.num || '') + '). Тръгва само, щом има интернет. Виж „Днес“.' });
+    });
+  }
+
+  // ---------------------------------------------------------------- опашка без интернет
+  var flushing = false;
+  function enqueue(op, rq, info) {
+    S.queue.push({ op: op, rq: rq, info: info, at: Date.now() });
+    if (!lsSet('queue', S.queue)) {   // пълна памет (много снимки без интернет): държи се до затваряне на приложението
+      S.memFull = true;
+    }
+    renderTop();
+  }
+  function flushQueue() {
+    if (flushing || !S.queue.length || !S.key) return;
+    flushing = true;
+    var item = S.queue[0];
+    api(item.op, item.rq, item.rq.photo ? 60000 : 30000).then(function (j) {
+      flushing = false;
+      if (j.level === 'retry' || j.level === 'update') return;   // остава в телефона
+      S.queue.shift(); lsSet('queue', S.queue);
+      S.qres.unshift({ at: item.at, info: item.info, op: item.op, level: j.level, title: j.title, detail: j.detail, sid: item.rq.sid });
+      S.qres = S.qres.slice(0, 30); lsSet('qres', S.qres);
+      if (j.level === 'err') beep('err');
+      renderTop();
+      flushQueue();
+    }).catch(function () { flushing = false; });
+  }
+  window.addEventListener('online', function () { setOnline(true); flushQueue(); refresh(true); });
+  window.addEventListener('offline', function () { setOnline(false); });
+  setInterval(function () { if (S.queue.length) flushQueue(); }, 20000);
+
+  // ---------------------------------------------------------------- резултат
+  var resTimer = null;
+  function result(j) {
+    clearTimeout(resTimer);
+    var lv = j.level === 'ok' ? (j.proba ? 'proba' : 'ok') : j.level === 'warn' ? 'warn' : 'err';
+    $('resBox').className = 'res ' + lv;
+    $('resTitle').textContent = j.title || (lv === 'ok' ? 'ГОТОВО ✓' : 'ГРЕШКА');
+    $('resText').textContent = j.detail || '';
+    show('scrRes');
+    if (lv === 'ok' || lv === 'proba') resTimer = setTimeout(function () { if (cur === 'scrRes') goHome(); }, j.proba ? 3500 : 2500);
+    if (lv === 'warn') resTimer = setTimeout(function () { if (cur === 'scrRes') goHome(); }, 6000);
+  }
+  $('resOk').onclick = function () { clearTimeout(resTimer); goHome(); };
+  function askUpdate(j) {
+    result({ level: 'warn', title: j.title || 'ОБНОВИ ПРИЛОЖЕНИЕТО', detail: 'Натисни „Добре“: приложението ще се обнови само.' });
+    $('resOk').onclick = function () {
+      $('resOk').onclick = function () { clearTimeout(resTimer); goHome(); };
+      var go = function () { location.reload(); };
+      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).then(go, go); else go();
+    };
+  }
+
+  // ---------------------------------------------------------------- снимка
+  var shotResolve = null, shotReject = null;
+  var shotVideo = $('shotVideo');
+  function takePhoto(tip) {
+    return new Promise(function (res, rej) {
+      shotResolve = res; shotReject = rej;
+      $('shotTip').textContent = tip;
+      show('scrShot');
+      openShotCamera();
+    });
+  }
+  /** Камерата за снимка; ако не тръгне (зает, забранен достъп) → бутон за камерата на телефона (файл). */
+  function openShotCamera() {
+    $('shotFile').hidden = true; $('shotTake').hidden = false;
+    var go = function (st) { stream = st; shotVideo.srcObject = st; var p = shotVideo.play(); if (p && p.catch) p.catch(function () {}); };
+    var live = stream && stream.getVideoTracks().some(function (t) { return t.readyState === 'live'; });
+    if (live) { go(stream); return; }
+    stream = null;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { shotNoCam(); return; }
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } })
+      .then(function (st) { if (cur === 'scrShot') go(st); else st.getTracks().forEach(function (t) { t.stop(); }); }, shotNoCam);
+  }
+  function shotNoCam() { $('shotTake').hidden = true; $('shotFile').hidden = false; }
+  $('shotFile').onclick = function () { $('shotFileIn').value = ''; $('shotFileIn').click(); };
+  $('shotFileIn').onchange = function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    createImageBitmap(f).then(function (bmp) {
+      var k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      var c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      var b64 = c.toDataURL('image/jpeg', 0.82).split(',')[1];
+      var r = shotResolve; shotResolve = shotReject = null; beep('scan'); r && r(b64);
+    }, function () { alert('Снимката не се отвори. Опитай пак.'); });
+  };
+  $('shotBack').onclick = function () { var r = shotReject; shotResolve = shotReject = null; if (r) r(); };
+  $('shotTake').onclick = function () {
+    var tr = stream && stream.getVideoTracks()[0];
+    var fromVideo = function () {
+      var w = shotVideo.videoWidth, h = shotVideo.videoHeight;
+      if (!w) return Promise.reject(new Error('няма кадър'));
+      return Promise.resolve(shotVideo);
+    };
+    var grab = (window.ImageCapture && tr) ? new ImageCapture(tr).takePhoto().then(createImageBitmap).catch(fromVideo) : fromVideo();
+    $('shotTake').disabled = true;
+    grab.then(function (src) {
+      var w = src.videoWidth || src.width, h = src.videoHeight || src.height, k = Math.min(1, 1600 / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+      var b64 = c.toDataURL('image/jpeg', 0.82).split(',')[1];
+      $('shotTake').disabled = false;
+      shotVideo.srcObject = null;
+      var r = shotResolve; shotResolve = shotReject = null; beep('scan'); r && r(b64);
+    }, function () { $('shotTake').disabled = false; alert('Снимката не стана. Опитай пак.'); });
+  };
+
+  // ---------------------------------------------------------------- проблем и въпрос
+  var issueOp = '', issuePhoto = '';
+  var CHIPS = ['Счупено', 'Надраскано', 'Липсва материал', 'Грешен размер', 'LED не свети', 'Друго'];
+  function openIssue(op) {
+    stopCount();
+    issueOp = op; issuePhoto = '';
+    var c = S.card;
+    $('issueTitle').textContent = (op === 'problem' ? '⚠️ ПРОБЛЕМ' : '❓ ВЪПРОС КЪМ ОФИСА') + ' · №' + c.num;
+    $('issueSub').textContent = c.mon + (c.product ? ' · ' + c.product : '');
+    $('issueHd').className = 'hd ' + (op === 'problem' ? 'orange' : 'blue');
+    var ch = $('issueChips'); clear(ch); ch.hidden = op !== 'problem';
+    CHIPS.forEach(function (t) {
+      var b = el('button', 'chip', t);
+      b.onclick = function () { b.classList.toggle('on'); };
+      ch.appendChild(b);
+    });
+    $('issueText').value = ''; $('issueText').placeholder = 'Напиши накратко';
+    $('issueText').placeholder = op === 'problem' ? 'Какво точно? (по желание)' : 'Какво питаш?';
+    $('issuePhotoBox').hidden = op !== 'problem';
+    $('issuePrev').src = '';
+    $('issuePhotoBtn').textContent = '📷 СНИМАЙ (задължително)';
+    show('scrIssue');
+  }
+  $('probBtn').onclick = function () { if (S.card) openIssue('problem'); };
+  $('questBtn').onclick = function () { if (S.card) openIssue('question'); };
+  $('issueBack').onclick = function () { show('scrCard'); paintAction(); };
+  $('issuePhotoBtn').onclick = function () {
+    takePhoto('Снимай проблема отблизо.').then(function (b64) {
+      issuePhoto = b64; show('scrIssue'); $('issuePrev').src = 'data:image/jpeg;base64,' + b64; $('issuePhotoBtn').textContent = '📷 Снимай пак';
+    }, function () { show('scrIssue'); });
+  };
+  $('issueSend').onclick = function () {
+    var chips = Array.prototype.filter.call($('issueChips').children, function (b) { return b.classList.contains('on'); }).map(function (b) { return b.textContent; });
+    var text = chips.concat([$('issueText').value.trim()]).filter(String).join(': ');
+    if (!text) { $('issueText').placeholder = 'Първо избери бутон отгоре или напиши какво има'; $('issueText').focus(); beep('warn'); return; }
+    if (issueOp === 'problem' && !issuePhoto) { $('issuePhotoBtn').click(); return; }
+    var rq = reqTarget(); rq.sid = newSid(); rq.text = text; if (issuePhoto) rq.photo = issuePhoto;
+    send(issueOp, rq, { num: S.card.num, sheet: S.card.sheet, act: issueOp === 'problem' ? 'проблем' : 'въпрос', note: text });
+  };
+
+  // ---------------------------------------------------------------- днес
+  function openToday() {
+    show('scrToday');
+    var box = $('todayList'); clear(box);
+    box.appendChild(el('div', 'muted', 'Зарежда…'));
+    api('today', {}, 20000).then(function (j) { renderToday(j.today || [], true); }, function (e) { if (!(e && e.handled)) renderToday([], false); });
+  }
+  function renderToday(list, ok) {
+    var box = $('todayList'); clear(box);
+    S.queue.forEach(function (q) { addTodayItem(box, '⏳ ' + new Date(q.at).toTimeString().slice(0, 5) + ' №' + (q.info.num || '') + ' ' + todayWhat(q.info, q.op), 'чака връзка', null); });
+    S.qres.filter(function (r) { return r.level === 'err' && Date.now() - r.at < 864e5; }).forEach(function (r) {
+      addTodayItem(box, '⚠️ №' + (r.info.num || '') + ' ' + todayWhat(r.info, r.op), (r.title || '') + ' ' + (r.detail || ''), null);
+    });
+    if (!ok) box.appendChild(el('div', 'muted', 'Няма връзка: показва само чакащите в телефона.'));
+    list.forEach(function (x) {
+      var what = x.act === 'статус' ? '→ ' + x.to : x.act === 'отмяна' ? '↩️ отмяна (' + x.from + ' → ' + x.to + ')' : x.act === 'проблем' ? '⚠️ ' + x.note : '❓ ' + x.note;
+      var sub = x.proba ? 'проба' : '';
+      if (x.act === 'статус' && !x.proba) {
+        var m = String(x.mail || '').match(/(\d\d\.\d\d) (\d\d:\d\d)/);
+        sub = x.undone ? 'отменено' : x.mail_sent ? 'мейлът до клиента е пратен' : m ? 'мейл до клиента в ' + m[2] : (x.mail ? 'мейлът вече беше пратен по-рано' : '');
+      } else if (x.undone) sub = 'проба · отменено';
+      addTodayItem(box, x.t + ' №' + x.n + ' ' + what, sub, x.can_undo ? x : null, x.undone);
+    });
+    if (!box.children.length) box.appendChild(el('div', 'muted', 'Днес още няма сканирани.'));
+    setTodayCount(list);
+  }
+  function todayWhat(info, op) { return op === 'set' ? '→ ' + info.to : op === 'undo' ? 'отмяна' : op === 'problem' ? '⚠️ проблем' : '❓ въпрос'; }
+  function addTodayItem(box, line, sub, undoItem, struck) {
+    var it = el('div', 'it'), left = el('span', '', line);
+    if (struck) left.style.textDecoration = 'line-through';
+    if (sub) left.appendChild(el('i', '', sub));
+    it.appendChild(left);
+    if (undoItem) {
+      var b = el('button', 'undo', 'Отмени');
+      b.onclick = function () {
+        if (!confirm('Да отменя ли №' + undoItem.n + ' → ' + undoItem.to + '?\nВръща се на „' + (undoItem.from || 'празно') + '“.')) return;
+        b.disabled = true;
+        api('undo', { sid: newSid(), target: undoItem.sid }, 30000).then(function (j) { beep(j.level === 'ok' ? 'ok' : 'err'); result(j); },
+          function (e) { if (!(e && e.handled)) { b.disabled = false; alert('Няма връзка. Отмяната иска интернет.'); } });
+      };
+      it.appendChild(b);
+    }
+    box.appendChild(it);
+  }
+  $('todayBack').onclick = goHome;
+
+  // ---------------------------------------------------------------- старт
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').then(function (r) { r.update(); }, function () {});
+  }
+  window.addEventListener('hashchange', function () { if (parseLink(location.hash)) boot(); });
+  boot();
+})();

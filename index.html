@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ВИП Скенер">
+<title>ВИП Скенер</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <b>ВИП СКЕНЕР</b>
+  <span id="topInfo"></span>
+</header>
+<div id="probaBar" class="proba" hidden>РЕЖИМ ПРОБА: статусите в таблицата не се сменят</div>
+<div id="queueBar" class="queue" hidden></div>
+
+<!-- НЕ Е АКТИВИРАНО / ИНСТАЛИРАНЕ / ВЪТРЕШЕН БРАУЗЪР -->
+<main id="scrGate" class="scr" hidden>
+  <div class="gate">
+    <h2 id="gateTitle"></h2>
+    <p id="gateText"></p>
+    <ol id="gateSteps"></ol>
+    <div class="col">
+      <button id="gateBtn1" class="b bk big" hidden></button>
+      <button id="gateBtn2" class="b bg big" hidden></button>
+    </div>
+    <div id="gatePaste" class="paste" hidden>
+      <input id="pasteIn" type="url" inputmode="url" autocomplete="off" placeholder="Постави личния линк тук">
+      <button id="pasteGo" class="b bk">Готово</button>
+    </div>
+    <p id="gateNote" class="muted"></p>
+  </div>
+</main>
+
+<!-- НАЧАЛО: камера, какво чака, ръчно търсене -->
+<main id="scrHome" class="scr" hidden>
+  <div class="cam" id="camBox">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="frame"></div><div class="laser"></div>
+    <div class="camMsg" id="camMsg">насочи към баркода</div>
+    <button id="torchBtn" class="torch" hidden>🔦</button>
+    <button id="camStart" class="camStart" hidden>Натисни, за да сканираш</button>
+  </div>
+  <div class="row2">
+    <button id="photoScanBtn" class="b bg">📷 Снимай баркода</button>
+    <button id="todayBtn" class="b bg">Днес <span id="todayCnt"></span></button>
+    <button id="helpBtn" class="b bg sq">?</button>
+  </div>
+  <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
+  <h3>Чакат изработка (стъклото е тук)</h3>
+  <div id="waitList" class="list"></div>
+  <div id="waitMore" class="muted"></div>
+  <div class="man">
+    <label for="manNum">Няма баркод? Потърси поръчката:</label>
+    <div class="f">
+      <input id="manNum" inputmode="decimal" autocomplete="off" placeholder="160 или 160,1" maxlength="12">
+      <select id="manMonth"></select>
+      <button id="manGo" class="b bk">Покажи</button>
+    </div>
+  </div>
+</main>
+
+<!-- КАРТА: поръчката и предложението -->
+<main id="scrCard" class="scr" hidden>
+  <div id="cardHd" class="hd"><div class="n" id="cardTitle"></div><div class="s" id="cardSub"></div></div>
+  <div id="cardWarn" class="warn" hidden></div>
+  <div class="grid" id="cardGrid"></div>
+  <div class="ord" id="cardOrd" hidden></div>
+  <div class="qbox" id="cardQ" hidden></div>
+  <div id="photoBox" class="photoBox" hidden>
+    <div class="ptip" id="photoTip"></div>
+    <img id="photoPrev" alt="">
+    <button id="photoBtn" class="b bk big">📷 СНИМАЙ</button>
+  </div>
+  <button id="cnt" class="cnt" hidden><div class="fill" id="cntFill"></div><span id="cntTxt"></span><small id="cntSmall"></small></button>
+  <div class="btns" id="cardBtns1">
+    <button id="cancelBtn" class="b bg">Отказ</button>
+    <button id="otherBtn" class="b bg">Друг статус ▾</button>
+  </div>
+  <div id="otherBox" class="col" hidden></div>
+  <div class="btns">
+    <button id="probBtn" class="b bw">⚠️ Има проблем</button>
+    <button id="questBtn" class="b bq">❓ Въпрос към офиса</button>
+  </div>
+</main>
+
+<!-- ПРОБЛЕМ / ВЪПРОС -->
+<main id="scrIssue" class="scr" hidden>
+  <div class="hd orange" id="issueHd"><div class="n" id="issueTitle"></div><div class="s" id="issueSub"></div></div>
+  <div class="chips" id="issueChips"></div>
+  <textarea id="issueText" rows="3" maxlength="500" placeholder="Напиши накратко"></textarea>
+  <div id="issuePhotoBox" class="photoBox">
+    <img id="issuePrev" alt="">
+    <button id="issuePhotoBtn" class="b bk">📷 СНИМАЙ</button>
+  </div>
+  <div class="btns">
+    <button id="issueBack" class="b bg">Назад</button>
+    <button id="issueSend" class="b bk">Изпрати</button>
+  </div>
+</main>
+
+<!-- СНИМКА (камерата на цял екран) -->
+<main id="scrShot" class="scr shot" hidden>
+  <video id="shotVideo" playsinline muted autoplay></video>
+  <div class="shotTip" id="shotTip"></div>
+  <div class="shotBtns">
+    <button id="shotBack" class="b bg">Назад</button>
+    <button id="shotTake" class="b bk big">📷</button>
+  </div>
+  <button id="shotFile" class="b bk big shotFile" hidden>📷 Снимай с камерата на телефона</button>
+  <input id="shotFileIn" type="file" accept="image/*" capture="environment" hidden>
+</main>
+
+<!-- РЕЗУЛТАТ -->
+<main id="scrRes" class="scr" hidden>
+  <div id="resBox" class="res"><div class="n" id="resTitle"></div><div class="s" id="resText"></div></div>
+  <button id="resOk" class="b bk big">Добре</button>
+</main>
+
+<!-- ДНЕС -->
+<main id="scrToday" class="scr" hidden>
+  <h3>Днес сканирани</h3>
+  <div id="todayList" class="today"></div>
+  <p class="muted">„Отмени“ връща стария статус в мастера и в производството и спира мейла. След като мейлът е тръгнал, отменя само офисът.</p>
+  <button id="todayBack" class="b bk big">Назад</button>
+</main>
+
+<!-- ПОМОЩ -->
+<main id="scrHelp" class="scr" hidden>
+  <h3>Как се работи</h3>
+  <div class="help">
+    <p><b>Сканирай</b> баркода на стикера. Приложението показва поръчката и предлага следващата стъпка.</p>
+    <p><b>Зелен бутон с броене:</b> натисни го или изчакай 15 сек. Докосване другаде спира броенето.</p>
+    <p><b>Без броене (оранжево):</b> нещо не е обичайно. Прочети и натисни сам.</p>
+    <p><b>Червено:</b> НЕ работи огледалото. Питай офиса.</p>
+    <p><b>„Готово“:</b> включи LED и снимай цялото огледало под ъгъл (да не се вижда човек в него).</p>
+    <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
+    <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>
+    <p><b>Стикер без баркод:</b> напиши № и месеца най-долу.</p>
+    <p><b>Пробен стикер</b> (0000000000): за упражнение, нищо не се записва.</p>
+  </div>
+  <p class="muted" id="helpVer"></p>
+  <button id="helpBack" class="b bk big">Назад</button>
+</main>
+
+<canvas id="cv" hidden></canvas>
+<script src="lib/zxing-reader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
