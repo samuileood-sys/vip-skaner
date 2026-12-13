@@ -1,9 +1,9 @@
-/* ВИП Скенер 1.0.0: приложението на телефона за производството на ВИП Огледала.
+/* ВИП Скенер 1.1.0: приложението на телефона за производството на ВИП Огледала.
    В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -11,19 +11,20 @@
   var GUARD_MIN = 30;
   var $ = function (id) { return document.getElementById(id); };
   var S = { server: '', key: '', name: '', mode: '', list: null, queue: [], qres: [], card: null, target: '', skip: false,
-            photo: '', online: navigator.onLine, busy: false, deferredInstall: null };
+            photo: '', online: navigator.onLine, busy: false, deferredInstall: null, jq: [] };
 
   // ---------------------------------------------------------------- памет на телефона
   function lsGet(k, def) { try { var v = localStorage.getItem(LS + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
   function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch (e) { return false; } }   // false = пълна памет
   function load() {
     S.server = lsGet('server', ''); S.key = lsGet('key', ''); S.name = lsGet('name', ''); S.mode = lsGet('mode', '');
-    S.list = lsGet('list', null); S.queue = lsGet('queue', []); S.qres = lsGet('qres', []);
+    S.list = lsGet('list', null); S.queue = lsGet('queue', []); S.qres = lsGet('qres', []); S.jq = lsGet('jq', []);
   }
   function wipe(all) {
     ['list', 'queue', 'qres'].concat(all ? ['server', 'key', 'name', 'mode'] : []).forEach(function (k) { localStorage.removeItem(LS + k); });
     S.list = null; S.queue = []; S.qres = [];
-    if (all) { S.server = ''; S.key = ''; S.name = ''; S.mode = ''; }
+    lastRefresh = 0;   // списъкът да се зареди веднага (иначе до 60 сек празен след ново активиране)
+    if (all) { S.server = ''; S.key = ''; S.name = ''; S.mode = ''; S.jq = []; localStorage.removeItem(LS + 'jq'); }
   }
 
   // ---------------------------------------------------------------- помощни
@@ -32,6 +33,32 @@
   function newSid() {
     var a = new Uint8Array(6); crypto.getRandomValues(a);
     return Date.now().toString(36) + Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  // ---------------------------------------------------------------- „Дневник“: всяко сканиране, във фон
+  /** Записва сканирането в телефона веднага и го праща във фон (без чакане; без интернет: после). */
+  function jlog(req, st, note) {
+    if (req.code === TEST_CODE || req.logged) return;
+    var ym = req._p ? ymOf(req._p.sheet) : req.ym, num = req._p ? req._p.num : req.num;
+    if (!ym || !num) return;
+    req.logged = true;
+    S.jq.push({ id: newSid(), t: req.t0 || Date.now(), k: req.code ? 'scan' : 'find', ym: ym, num: String(num), st: st || '', note: note || '' });
+    if (S.jq.length > 500) S.jq = S.jq.slice(-500);
+    lsSet('jq', S.jq);
+    setTimeout(flushLog, 800);
+  }
+  var jBusy = false;
+  function flushLog() {
+    if (jBusy || !S.jq.length || !S.key) return;
+    jBusy = true;
+    var batch = S.jq.slice(0, 50), more = false;
+    api('log', { ev: batch, now: Date.now() }, 30000).then(function (j) {
+      if (!j || !j.ok) return;
+      var sent = {};
+      batch.forEach(function (e) { sent[e.id] = 1; });
+      S.jq = S.jq.filter(function (e) { return !sent[e.id]; });
+      lsSet('jq', S.jq);
+      more = S.jq.length > 0;
+    }).catch(function () {}).then(function () { jBusy = false; if (more) setTimeout(flushLog, 1500); });
   }
   function serverUrl(id) {
     if (/^AKfycb[A-Za-z0-9_-]{20,140}$/.test(id || '')) return 'https://script.google.com/macros/s/' + id + '/exec';
@@ -295,6 +322,7 @@
     lastRefresh = Date.now();
     return api('hello', {}, 25000).then(function (j) {
       if (j.level === 'update') return askUpdate(j);
+      setTimeout(flushLog, 300);   // чакащи сканирания (от времето без интернет)
       if (j.list) { S.list = j.list; lsSet('list', j.list); }
       if (j.today) setTodayCount(j.today);
       renderList();
@@ -496,15 +524,19 @@
     clear($('cardGrid'));
     show('scrCard');
     var q = { code: req.code, num: req.num, ym: req.ym };
+    req.t0 = Date.now();
     api('look', q, 20000).then(function (j) {
+      if (j.level === 'update') { if (cardReq === req) askUpdate(j); return; }
+      if (j.card) jlog(req, j.card.st || 'празно', '');
+      else if (j.level === 'err' || j.level === 'warn') jlog(req, '', j.title || '');
       if (cardReq !== req) return;
-      if (j.level === 'update') return askUpdate(j);
       if (!j.card) { beep('err'); return result(j); }
       renderCard(j.card, false);
     }).catch(function (e) {
       if (e && e.handled) return;
-      if (cardReq !== req) return;
       var c = cachedCard(req);
+      jlog(req, c ? (c.st || 'празно') : '', 'без интернет');
+      if (cardReq !== req) return;
       if (c) renderCard(c, true);
       else { beep('err'); result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Поръчката не е в списъка в телефона. Опитай пак, щом има интернет.' }); }
     });
@@ -739,8 +771,12 @@
     result({ level: 'warn', title: j.title || 'ОБНОВИ ПРИЛОЖЕНИЕТО', detail: 'Натисни „Добре“: приложението ще се обнови само.' });
     $('resOk').onclick = function () {
       $('resOk').onclick = function () { clearTimeout(resTimer); goHome(); };
-      var go = function () { location.reload(); };
-      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).then(go, go); else go();
+      var done = false, go = function () { if (!done) { done = true; location.reload(); } };
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.addEventListener('controllerchange', go);   // новата версия пое
+        navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {});
+        setTimeout(go, 6000);
+      } else go();
     };
   }
 
