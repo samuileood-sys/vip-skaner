@@ -1,7 +1,7 @@
 // ВИП Скенер: работи и без интернет (екраните). Заявките към сървъра (Google) не минават оттук.
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const CACHE = 'vip-skaner-' + VERSION;
-const SHELL = ['./', './index.html', './app.js', './style.css', './manifest.webmanifest',
+const SHELL = ['./', './index.html', './app.js', './sfx.js', './style.css', './manifest.webmanifest',
   './lib/zxing-reader.js', './lib/zxing_reader.wasm',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png'];
 
@@ -21,7 +21,10 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') {
     // страницата: първо от мрежата (за обновления), до 3 сек; иначе от телефона
     e.respondWith(Promise.race([
-      fetch(e.request).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; }),
+      fetch(e.request).then((r) => {
+        if (!r.ok) return caches.match('./index.html').then((m) => m || r);   // страница с грешка (сайтът пада): не се пази, остава старата
+        const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r;
+      }),
       new Promise((res) => setTimeout(() => caches.match('./index.html').then((m) => m && res(m)), 3000)),
     ]).catch(() => caches.match('./index.html')));
     return;

@@ -7,6 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#111111">
+<meta name="color-scheme" content="only light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -49,13 +50,13 @@
     <video id="video" playsinline muted autoplay></video>
     <div class="frame"></div><div class="laser"></div>
     <div class="camMsg" id="camMsg">насочи към баркода</div>
-    <button id="torchBtn" class="torch" hidden>🔦</button>
+    <button id="torchBtn" class="torch" aria-label="Фенерче" hidden>🔦</button>
     <button id="camStart" class="camStart" hidden>Натисни, за да сканираш</button>
   </div>
   <div class="row2">
     <button id="photoScanBtn" class="b bg">📷 Снимай баркода</button>
     <button id="todayBtn" class="b bg">Днес <span id="todayCnt"></span></button>
-    <button id="helpBtn" class="b bg sq">?</button>
+    <button id="helpBtn" class="b bg sq" aria-label="Помощ">?</button>
   </div>
   <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
   <h3>Чакат изработка (стъклото е тук)</h3>
@@ -117,7 +118,7 @@
   <div class="shotTip" id="shotTip"></div>
   <div class="shotBtns">
     <button id="shotBack" class="b bg">Назад</button>
-    <button id="shotTake" class="b bk big">📷</button>
+    <button id="shotTake" class="b bk big" aria-label="Снимай">📷</button>
   </div>
   <button id="shotFile" class="b bk big shotFile" hidden>📷 Снимай с камерата на телефона</button>
   <input id="shotFileIn" type="file" accept="image/*" capture="environment" hidden>
@@ -148,7 +149,8 @@
     <p><b>„Готово“:</b> включи LED и снимай цялото огледало под ъгъл (да не се вижда човек в него).</p>
     <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
     <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>
-    <p><b>Стикер без баркод:</b> напиши № и месеца най-долу.</p>
+    <p><b>Стикер без баркод:</b> напиши № най-долу и избери поръчката от бутоните. Опакована или стара: избери и месеца.</p>
+    <p><b>Назад</b> на телефона или бутонът „Назад“/„Отказ“ връща към началото. Нищо не се записва.</p>
     <p><b>Пробен стикер</b> (0000000000): за упражнение, нищо не се записва.</p>
   </div>
   <p class="muted" id="helpVer"></p>
@@ -157,6 +159,7 @@
 
 <canvas id="cv" hidden></canvas>
 <script src="lib/zxing-reader.js"></script>
+<script src="sfx.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
