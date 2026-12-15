@@ -1,9 +1,9 @@
-/* ВИП Скенер 1.2.1: приложението на телефона за производството на ВИП Огледала.
+/* ВИП Скенер 1.2.2: приложението на телефона за производството на ВИП Огледала.
    В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.2.1';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона
+  var VERSION = '1.2.2';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -132,6 +132,7 @@
     window.scrollTo(0, 0);
     if (id === 'scrHome') { startCamera(); wakeLock(true); } else if (id !== 'scrShot') { stopScan(); }
     if (id !== 'scrHome' && id !== 'scrShot' && id !== 'scrCard' && id !== 'scrIssue') stopCamera();
+    if (id !== 'scrShot' && (shotStream || (shotVideo && shotVideo.srcObject))) closeShotCamera();   // 1.2.2: камерата за снимка е отделна
     renderTop();
     syncTrap();
   }
@@ -480,7 +481,7 @@
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } })
       .then(function (st) {
         stream = st;
-        if (cur !== 'scrHome' && cur !== 'scrShot') { stopCamera(); return; }
+        if (cur !== 'scrHome') { stopCamera(); return; }   // 1.2.2: снимката има своя камера
         video.srcObject = st;
         var p = video.play(); if (p && p.catch) p.catch(function () {});
         var tr = st.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : {};
@@ -581,7 +582,7 @@
   }
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { hiddenAt = Date.now(); stopCount('броенето спря (екранът беше изключен): натисни, за да запишеш'); stopCamera(); wakeLock(false); return; }
+    if (document.hidden) { hiddenAt = Date.now(); stopCount('броенето спря (екранът беше изключен): натисни, за да запишеш'); stopCamera(); closeShotCamera(); wakeLock(false); return; }
     checkUpdate();
     // след 10+ мин скрито: старата карта, резултатът, „Днес“ и „Помощ“ не остават на екрана (данните може да са други)
     if (hiddenAt && Date.now() - hiddenAt > 600000 && !S.busy && /^(scrCard|scrRes|scrToday|scrHelp)$/.test(cur)) { cardReq = null; clearTimeout(resTimer); goHome(); return; }
@@ -919,7 +920,7 @@
 
   // ---------------------------------------------------------------- снимка
   var shotResolve = null, shotReject = null;
-  var shotVideo = $('shotVideo');
+  var shotVideo = $('shotVideo'), shotStream = null, shotGen = 0;
   function takePhoto(tip) {
     return new Promise(function (res, rej) {
       shotResolve = res; shotReject = rej;
@@ -928,17 +929,34 @@
       openShotCamera();
     });
   }
+  // 1.2.2 (15.12): снимката е 1:1 с екрана. Скенерът държи камерата с приближение ×2 и изрязана 16:9,
+  // а снимката (ImageCapture) излизаше от целия кадър → на екрана се виждаше по-малко, отколкото се снимаше.
+  // Сега: скенерът се спира, снимката има своя камера 4:3 без приближение, екранът я показва цялата (без изрязване),
+  // а снимката е точно кадърът от екрана. Обратно на началния екран скенерът се включва наново с ×2.
   /** Камерата за снимка; ако не тръгне (зает, забранен достъп) → бутон за камерата на телефона (файл). */
   function openShotCamera() {
-    $('shotFile').hidden = true; $('shotTake').hidden = false;
-    var go = function (st) { stream = st; shotVideo.srcObject = st; var p = shotVideo.play(); if (p && p.catch) p.catch(function () {}); };
-    var live = stream && stream.getVideoTracks().some(function (t) { return t.readyState === 'live'; });
-    if (live) { go(stream); return; }
-    stream = null;
+    $('shotFile').hidden = true; $('shotTake').hidden = false; $('shotTake').disabled = true;
+    stopCamera(); closeShotCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { shotNoCam(); return; }
-    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } })
-      .then(function (st) { if (cur === 'scrShot') go(st); else st.getTracks().forEach(function (t) { t.stop(); }); }, shotNoCam);
+    var gen = ++shotGen;
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } } })
+      .then(function (st) {
+        if (cur !== 'scrShot' || gen !== shotGen) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+        shotStream = st;
+        var tr = st.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : {}, adv = [];
+        if (caps.focusMode && caps.focusMode.indexOf('continuous') > -1) adv.push({ focusMode: 'continuous' });
+        if (caps.zoom) adv.push({ zoom: Math.max(caps.zoom.min, Math.min(1, caps.zoom.max)) });   // без приближение
+        if (adv.length) tr.applyConstraints({ advanced: adv }).catch(function () {});
+        shotVideo.srcObject = st;
+        var p = shotVideo.play(); if (p && p.catch) p.catch(function () {});
+      }, function () { if (gen === shotGen) shotNoCam(); });
   }
+  function closeShotCamera() {
+    shotGen++;
+    if (shotStream) { shotStream.getTracks().forEach(function (t) { t.stop(); }); shotStream = null; }
+    shotVideo.srcObject = null; $('shotTake').disabled = false;
+  }
+  shotVideo.addEventListener('loadeddata', function () { if (cur === 'scrShot') $('shotTake').disabled = false; });
   function shotNoCam() { $('shotTake').hidden = true; $('shotFile').hidden = false; }
   $('shotFile').onclick = function () { $('shotFileIn').value = ''; $('shotFileIn').click(); };
   $('shotFileIn').onchange = function () {
@@ -952,25 +970,17 @@
       var r = shotResolve; shotResolve = shotReject = null; beep('photo'); r && r(b64);
     }, function () { alert('Снимката не се отвори. Опитай пак.'); });
   };
-  $('shotBack').onclick = function () { var r = shotReject; shotResolve = shotReject = null; if (r) r(); };
+  $('shotBack').onclick = function () { closeShotCamera(); var r = shotReject; shotResolve = shotReject = null; if (r) r(); };
   $('shotTake').onclick = function () {
-    var tr = stream && stream.getVideoTracks()[0];
-    var fromVideo = function () {
-      var w = shotVideo.videoWidth, h = shotVideo.videoHeight;
-      if (!w) return Promise.reject(new Error('няма кадър'));
-      return Promise.resolve(shotVideo);
-    };
-    var grab = (window.ImageCapture && tr) ? new ImageCapture(tr).takePhoto().then(createImageBitmap).catch(fromVideo) : fromVideo();
-    $('shotTake').disabled = true;
-    grab.then(function (src) {
-      var w = src.videoWidth || src.width, h = src.videoHeight || src.height, k = Math.min(1, 1600 / Math.max(w, h));
-      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-      var b64 = c.toDataURL('image/jpeg', 0.82).split(',')[1];
-      $('shotTake').disabled = false;
-      shotVideo.srcObject = null;
-      var r = shotResolve; shotResolve = shotReject = null; beep('photo'); r && r(b64);
-    }, function () { $('shotTake').disabled = false; alert('Снимката не стана. Опитай пак.'); });
+    // 1.2.2: само кадърът от екрана (без ImageCapture: тя снима по-широко от това, което се вижда)
+    var w = shotVideo.videoWidth, h = shotVideo.videoHeight;
+    if (!w || !h || shotVideo.readyState < 2) { alert('Камерата още се включва. Опитай пак след секунда.'); return; }
+    var k = Math.min(1, 1600 / Math.max(w, h));
+    var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(shotVideo, 0, 0, c.width, c.height);
+    var b64 = c.toDataURL('image/jpeg', 0.82).split(',')[1];
+    closeShotCamera();
+    var r = shotResolve; shotResolve = shotReject = null; beep('photo'); r && r(b64);
   };
 
   // ---------------------------------------------------------------- проблем и въпрос
