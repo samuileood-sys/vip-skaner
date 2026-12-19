@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://cdn.shopify.com; media-src 'self' blob: mediastream:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#111111">
@@ -46,6 +46,7 @@
 
 <!-- НАЧАЛО: камера, какво чака, ръчно търсене -->
 <main id="scrHome" class="scr" hidden>
+  <div class="hello" id="hello" hidden></div>
   <div class="cam" id="camBox">
     <video id="video" playsinline muted autoplay></video>
     <div class="frame"></div><div class="laser"></div>
@@ -56,7 +57,7 @@
   <div class="row2">
     <button id="photoScanBtn" class="b bg">📷 Снимай баркода</button>
     <button id="todayBtn" class="b bg">Днес <span id="todayCnt"></span></button>
-    <button id="helpBtn" class="b bg sq" aria-label="Помощ">?</button>
+    <button id="helpBtn" class="b bg sq" aria-label="Помощ" hidden>?</button><!-- скрит от 19.12 по желание на собственика; кодът на помощта остава -->
   </div>
   <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
   <h3>Чакат изработка (стъклото е тук)</h3>
@@ -78,22 +79,35 @@
   <div id="cardHd" class="hd"><div class="n" id="cardTitle"></div><div class="s" id="cardSub"></div></div>
   <div id="cardWarn" class="warn" hidden></div>
   <div class="grid" id="cardGrid"></div>
+  <button type="button" id="drwMini" class="mini" hidden aria-label="Чертежът на цял екран"></button>
   <div class="ord" id="cardOrd" hidden></div>
   <div class="qbox" id="cardQ" hidden></div>
+  <div class="tip" id="cardTip" hidden></div>
   <div id="photoBox" class="photoBox" hidden>
     <div class="ptip" id="photoTip"></div>
     <img id="photoPrev" alt="">
     <button id="photoBtn" class="b bk big">📷 СНИМАЙ</button>
   </div>
-  <button id="cnt" class="cnt" hidden><div class="fill" id="cntFill"></div><span id="cntTxt"></span><small id="cntSmall"></small></button>
-  <div class="btns" id="cardBtns1">
-    <button id="cancelBtn" class="b bg">Отказ</button>
-    <button id="otherBtn" class="b bg">Друг статус ▾</button>
+  <!-- 1.3.0: главните бутони са закрепени долу на екрана, когато картата е по-дълга от екрана -->
+  <div class="act" id="cardAct">
+    <button id="cnt" class="cnt" hidden><div class="fill" id="cntFill"></div><span id="cntTxt"></span><small id="cntSmall"></small></button>
+    <div class="btns" id="cardBtns1">
+      <button id="cancelBtn" class="b bg">Отказ</button>
+      <button id="otherBtn" class="b bg">Друг статус ▾</button>
+    </div>
+    <div id="otherBox" class="col" hidden></div>
   </div>
-  <div id="otherBox" class="col" hidden></div>
+  <div id="actEnd" class="actEnd"></div>
   <div class="btns">
     <button id="probBtn" class="b bw">⚠️ Има проблем</button>
     <button id="questBtn" class="b bq">❓ Въпрос към офиса</button>
+  </div>
+  <!-- 1.3.0: чертежът е под бутоните (бутоните остават на първия екран) -->
+  <button type="button" id="cardDrw" class="drw" hidden aria-label="Чертежът на цял екран"><div class="drwIn" id="drwIn"></div><span class="flip" id="drwFlip" hidden>↔ обърнато</span><span class="fs">⤢</span><span class="tag" id="drwTag"></span></button>
+  <div id="drwFull" class="drwFull" hidden>
+    <div class="bar"><b id="dfNum"></b><span id="dfProd"></span></div>
+    <div class="pic" id="dfPic"></div>
+    <div class="ft"><div class="note" id="dfNote"></div><button id="dfClose" class="b bk big">Затвори</button></div>
   </div>
 </main>
 
@@ -143,9 +157,10 @@
   <h3>Как се работи</h3>
   <div class="help">
     <p><b>Сканирай</b> баркода на стикера. Приложението показва поръчката и предлага следващата стъпка.</p>
-    <p><b>Зелен бутон с броене:</b> натисни го или изчакай 15 сек. Докосване другаде спира броенето.</p>
-    <p><b>Без броене (оранжево):</b> нещо не е обичайно. Прочети и натисни сам.</p>
-    <p><b>Червено:</b> НЕ работи огледалото. Питай офиса.</p>
+    <p><b>Горното поле е срокът:</b> зелено- има време, жълто- до 5 дни, червено- закъсняла (пише с колко дни). Черно: поръчката е ОТКАЗАНА, не я работи и питай офиса.</p>
+    <p><b>Зеленият бутон</b> пише какво се записва, напр. „ОТБЕЛЯЗВАМ НАЛИЧНО“. Натисни го или изчакай 15 сек. Докосване другаде спира броенето.</p>
+    <p><b>Черен бутон без броене:</b> нещо не е обичайно (виж жълтото каре). Прочети и натисни сам.</p>
+    <p><b>Картинката</b> на формата е до продукта и под бутоните. Докосни я за цял екран. „↔ обърнато“: обърната огледално по посоката.</p>
     <p><b>„Готово“:</b> включи LED и снимай цялото огледало под ъгъл (да не се вижда човек в него).</p>
     <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
     <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>

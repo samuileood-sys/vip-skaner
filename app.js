@@ -3,7 +3,7 @@
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.2.2';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана
+  var VERSION = '1.3.0';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана; 1.3.0: чертежът в картата
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -128,6 +128,7 @@
   var cur = '';
   function show(id) {
     SCREENS.forEach(function (s) { $(s).hidden = s !== id; });
+    if (id !== 'scrCard') drwFullClose();
     cur = id;
     window.scrollTo(0, 0);
     if (id === 'scrHome') { startCamera(); wakeLock(true); } else if (id !== 'scrShot') { stopScan(); }
@@ -156,7 +157,7 @@
   function backStep() {
     if (cur === 'scrShot') $('shotBack').click();
     else if (cur === 'scrIssue') $('issueBack').click();
-    else if (cur === 'scrCard') $('cancelBtn').click();
+    else if (cur === 'scrCard') { if (!$('drwFull').hidden) drwFullClose(); else $('cancelBtn').click(); }
     else if (cur === 'scrRes') { clearTimeout(resTimer); goHome(); }
     else if (cur === 'scrToday' || cur === 'scrHelp') goHome();
   }
@@ -164,6 +165,7 @@
     var t = S.name ? S.name + ' · ' : '';
     t += S.online ? '✓ онлайн' : '⚠ без връзка';
     $('topInfo').textContent = S.key ? t : '';
+    $('hello').textContent = 'Здравей, ' + S.name + '!'; $('hello').hidden = !(S.key && S.name);   // 1.3.0: поздрав на началния екран
     $('probaBar').hidden = !(S.key && S.mode === 'proba');
     $('queueBar').hidden = !S.queue.length;
     $('queueBar').textContent = '⏳ ' + S.queue.length + (S.queue.length === 1 ? ' сканиране чака' : ' сканирания чакат') + ' връзка' +
@@ -356,6 +358,7 @@
       if (j.list) { S.list = j.list; lsSet('list', j.list); }
       if (j.today) setTodayCount(j.today);
       renderList();
+      drwPrefetch();
     }).catch(function () { renderList(); });
   }
   function setTodayCount(t) {
@@ -368,8 +371,9 @@
     var nal = items.filter(function (i) { return i.st === 'Налично'; })
       .sort(function (a, b) { return (a.l == null ? 999 : a.l) - (b.l == null ? 999 : b.l); });
     nal.slice(0, 6).forEach(function (i) {
-      var b = el('button', 'li' + (i.l != null && i.l < 0 ? ' late' : i.l != null && i.l <= 2 ? ' soon' : ''));
-      b.appendChild(el('span', '', '№' + i.n + ' ' + monShort(i.s) + ' · ' + (i.lb || '') + (/LED|ЛЕД/i.test(i.pr) || i.led ? ' · LED' : '')));
+      var b = el('button', 'li' + (i.l != null && i.l < 0 ? ' late' : i.l != null && i.l <= 5 ? ' soon' : ''));
+      b.appendChild(drwThumb(i.dw, i.dir));   // 1.3.0: формата и в списъка
+      b.appendChild(el('span', 't', '№' + i.n + ' ' + monShort(i.s) + ' · ' + (i.lb || '') + (/LED|ЛЕД/i.test(i.pr) || i.led ? ' · LED' : '')));
       b.appendChild(el('span', 'r', daysText(i.l)));
       b.onclick = function () { openCard({ num: i.n, ym: ymOf(i.s) }); };
       box.appendChild(b);
@@ -603,9 +607,11 @@
     cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = ''; S.pending = false; S.waitConfirm = ''; S.flash = '';
     $('manNum').value = ''; if (!req.man) $('manMonth').value = ''; renderSug();   // избраният месец остава само при търсене по месец
     $('cardTitle').textContent = 'Зарежда…';
+    $('cardSub').hidden = false;
     $('cardSub').textContent = req.code === TEST_CODE ? 'пробен стикер' : (req._p ? '№' + req._p.num + ' · ' + monLabel(req._p.sheet) : '№' + req.num);
     $('cardHd').className = 'hd grey';
-    ['cardWarn', 'cardOrd', 'cardQ', 'photoBox', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
+    drwSig = ''; drwGen++; drwMini(null); $('cardDrw').hidden = true;   // чертежът на предишната поръчка не остава
+    ['cardWarn', 'cardOrd', 'cardQ', 'cardTip', 'photoBox', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
     clear($('cardGrid'));
     show('scrCard');
     // 1.2.0: картата веднага от списъка в телефона (всички неопаковани); сървърът проверява отзад, преди да се запише
@@ -667,7 +673,7 @@
     var base = num.split('-')[0];
     var glue = /^Лепене/.test(it.pr || '');   // „Обработка“ от таблицата = classifyPrep, както на сървъра
     var c = { sheet: sheet, mon: monLabel(sheet), num: num, base: base, st: it.st, product: it.p, notes: it.nt, dir: it.dir, led: it.led,
-              prep: it.pr, due: it.d, left: it.l, sib: [], cancelled: false, can_write: true, q: null, recent: null, glue: glue, sug: suggest(it.st, glue) };
+              prep: it.pr, due: it.d, left: it.l, dw: it.dw || null, sib: [], cancelled: false, can_write: true, q: null, recent: null, glue: glue, sug: suggest(it.st, glue) };
     var q = S.queue.filter(function (x) { return x.op === 'set' && x.info && x.info.sheet === sheet && x.info.num === num; }).pop();
     if (q) { c.st = q.info.to; c.sug = suggest(c.st, glue); c.queued = q.info.to; }   // следващото сканиране продължава от чакащото
     return c;
@@ -695,55 +701,93 @@
     S.target = sug.to || ''; S.skip = false; S.photo = ''; S.flash = '';
     renderInfo(c);
     paintAction();
+    if (!c.cancelled && !sug.red && S.target && dueCls(c) === 'red') setTimeout(function () { if (S.card === c) beep('late'); }, 350);   // 1.3.0: закъсняла
   }
   /** Само данните (без избора, снимката и броенето). */
   function renderInfo(c) {
+    drwShow(c);
     $('cardTitle').textContent = c.test ? 'ПРОБЕН СТИКЕР' : '№' + c.num + ' · ' + c.mon;
     // данните
+    // 1.3.0: четимо отдалеч: продуктът едро, отличителните неща като цветни знаци, статусът в цветовете на таблицата
     var g = $('cardGrid'); clear(g);
-    [['Продукт', c.product], ['LED', c.led], ['Посока', c.dir], ['Обработка', c.prep], ['Бележки', c.notes],
-     ['Срок', c.due ? c.due + (c.left != null ? ' (' + daysText(c.left) + ')' : '') : ''], ['Статус', c.st || 'празно']]
-      .forEach(function (p) { if (!p[1]) return; var d = el('div'); d.appendChild(el('b', '', p[0])); d.appendChild(el('span', '', p[1])); g.appendChild(d); });
+    var pr = el('div', 'prod');
+    var ptx = String(c.product || '(без продукт)').replace(/^Огледало\s+(?=[А-ЯA-Z])/, '').split(/\s+\/\s+/), pw = el('div', 'pw');
+    pw.appendChild(el('div', 'pt', ptx[0]));   // моделът и размерът едро, останалото от същия текст под него
+    if (ptx.length > 1) pw.appendChild(el('div', 'pr2', ptx.slice(1).join(' · ')));
+    pr.appendChild(pw);
+    pr.appendChild(miniEl());   // малката картинка до продукта (голямата е под бутоните)
+    g.appendChild(pr);
+    infoChips(c).forEach(function (x) {   // надпис вляво, стойността едро вдясно
+      var r = el('div', 'line ' + x[0]); r.appendChild(el('b', '', x[1])); r.appendChild(el('span', '', x[2])); g.appendChild(r);
+    });
+    if (c.notes) {
+      var nb = el('div', 'note'); nb.appendChild(el('b', '', 'Бележки')); nb.appendChild(el('span', '', c.notes)); g.appendChild(nb);
+    }
+    if (c.due) {
+      var dd = el('div', 'line' + (c.left != null && c.left < 0 ? ' late' : c.left != null && c.left <= 5 ? ' soon' : ''));
+      dd.appendChild(el('b', '', 'Срок')); dd.appendChild(el('span', '', c.due + (c.left != null ? ' · ' + daysText(c.left) : ''))); g.appendChild(dd);
+    }
+    var sl = el('div', 'line st'); sl.appendChild(el('b', '', 'Статус')); sl.appendChild(stPill(c.st)); g.appendChild(sl);
     var o = $('cardOrd'); clear(o); o.hidden = true; $('cardQ').hidden = true;
     if (c.sib && c.sib.length > 1) {
       o.appendChild(el('b', '', 'Поръчка №' + c.base + ': '));
       c.sib.forEach(function (s, i) {
-        if (i) o.appendChild(document.createTextNode(' · '));
-        o.appendChild(el(s.me ? 'u' : 'span', '', s.n + (s.me ? ' (това)' : '') + ' ' + (s.st || 'празно')));
+        var w = el('span', 'sib' + (s.me ? ' me' : ''));
+        w.appendChild(el('span', '', s.n + (s.me ? ' (това)' : '')));
+        w.appendChild(stPill(s.st, true));
+        o.appendChild(w);
       });
       o.hidden = false;
     }
+    kitTip();
     if (c.q && (c.q.state || c.q.answer)) {
       $('cardQ').textContent = (c.q.state ? '❓ ' + c.q.state : '') + (c.q.answer ? '\nОтговор от офиса: ' + c.q.answer : '');
       $('cardQ').hidden = false;
     }
   }
+  /** Статусът като знак в цветовете от таблицата за производство. */
+  var ST_CLS = { 'Нова': 'sNew', '---': 'sNew', 'Поръчано': 'sOrd', 'МДФ/МЕТАЛ': 'sMdf', 'Налично': 'sNal', 'Готово': 'sGot', 'Опаковано': 'sOpk',
+                 'Товарителница': 'sTov', 'Завършено': 'sZav', 'Отказана': 'sOtk', 'Рекламация': 'sRek' };
+  function stPill(st, small) { return el('span', 'pill ' + (ST_CLS[st] || 'sNew') + (small ? ' sm' : ''), st || 'празно'); }
+  /** Редовете под продукта: обработка, LED, нагревател, посока. Само от данните на реда, нищо не се допълва. */
+  function infoChips(c) {
+    var out = [], prod = String(c.product || ''), prep = String(c.prep || '').trim(), led = String(c.led || '').trim();
+    if (prep && !/^(LED|ЛЕД)$/i.test(prep)) out.push(['prep', 'Обработка', prep]);
+    var m = (led.match(/(\d{4})\s*K/i) || prod.match(/(\d{4})\s*K/i) || [])[1];
+    if (m) out.push(['led ' + (+m <= 3500 ? 'warm' : +m >= 5500 ? 'cool' : 'neut'), 'LED', m + 'K']);
+    else if (led) out.push(['led', 'LED', led]);
+    else if (/без\s*(LED|ЛЕД)/i.test(prod)) out.push(['noled', 'LED', 'без LED']);
+    else if (/LED|ЛЕД/i.test(prep) || /(^|\s)с\s*(LED|ЛЕД)/i.test(prod)) out.push(['led', 'LED', 'да']);
+    if (/нагревател/i.test((prod + ' ' + (c.notes || '')).replace(/без\s+нагревател/gi, ''))) out.push(['heat', 'Нагревател', '♨ ДА']);
+    if (c.dir) out.push(['dir', 'Посока', c.dir]);
+    return out;
+  }
   /** Заглавието, предупреждението, снимката и бутона според избраната стъпка. */
   function paintAction() {
     var c = S.card, sug = c.sug || {}, t = S.target, warn = [];
-    stopCount();
+    stopCount(); kitTip();
     $('otherBox').hidden = true;
-    var hd = $('cardHd'), sub = $('cardSub');
+    var hd = $('cardHd');
     if (sug.red || c.cancelled) {
-      hd.className = 'hd red'; sub.textContent = 'ОТКАЗАНА: НЕ Я РАБОТИ';
+      hd.className = 'hd black'; subSet('⛔ ОТКАЗАНА: НЕ Я РАБОТИ');   // червеното е за закъснял срок
       showWarn(sug.stop || 'Поръчката е отказана. Питай офиса.');
       $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
       beep('err');
       return;
     }
     if (!t) {
-      hd.className = 'hd grey'; sub.textContent = c.st || 'празно';
+      hd.className = 'hd grey'; subSet('');
       showWarn(sug.stop || ''); $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
       return;
     }
     if (c.can_write === false) {
-      hd.className = 'hd grey'; sub.textContent = c.st || 'празно';
+      hd.className = 'hd grey'; subSet('');
       showWarn('Поръчката е от стар месец: само показва. Статусът се сменя от офиса.');
       $('cnt').hidden = true; $('otherBtn').hidden = true; $('photoBox').hidden = true;
       return;
     }
-    hd.className = 'hd ' + ({ 'Налично': 'blue', 'Готово': 'green', 'Опаковано': 'teal' })[t];
-    clear(sub); sub.appendChild(document.createTextNode((c.st || 'празно') + ' → ')); sub.appendChild(el('b', '', t.toUpperCase()));
+    hd.className = 'hd ' + dueCls(c);   // 1.3.0: цветът е по срока (като в таблицата), стъпката пише на бутона
+    subSet(dueWords(c));   // 1.3.0: статусът е в реда „Статус“, на бутона пише какво се отбелязва; тук срокът с думи (жълто/червено)
     if (S.flash) warn.push(S.flash);
     if (sug.tap) warn.push(sug.tap);
     if (S.skip) warn.push('Прескача стъпка: от „' + (c.st || 'празно') + '“ направо към „' + t + '“.');
@@ -766,12 +810,28 @@
     }
     var tap = warn.length > 0;
     var b = $('cnt'); b.hidden = false; b.disabled = needPhoto && !S.photo; b.className = 'cnt' + (tap ? ' tap' : '');
-    $('cntTxt').textContent = (tap ? '✓ ДА, ' : '✓ ПОТВЪРЖДАВАМ: ') + t.toUpperCase();
+    $('cntTxt').textContent = '✓ ОТБЕЛЯЗВАМ ' + t.toUpperCase();
     $('cntFill').style.width = '0';
     if (needPhoto && !S.photo) $('cntSmall').textContent = 'отключва се след снимката';
     else if (tap) $('cntSmall').textContent = 'само с натискане';
     else startCount();
   }
+  /** Зелено: срокът е далеч. Жълто: остават до 5 дни. Червено: минал. Синьо: няма срок. Същите прагове като в таблицата. */
+  function dueCls(c) { var l = c.left; return l == null || !c.due ? 'blue' : l < 0 ? 'red' : l <= 5 ? 'yel' : 'green'; }
+  /** 1.3.0: при опаковане напомня за комплекта за лепене (отделен пакет, правило на собственика). */
+  function kitTip() {
+    var c = S.card, on = !!(c && c.kit && S.target === 'Опаковано' && !c.cancelled && !(c.sug || {}).red && c.can_write !== false);
+    $('cardTip').hidden = !on;
+    if (on) $('cardTip').textContent = '📦 С КОМПЛЕКТ ЗА ЛЕПЕНЕ' + (c.kit !== 'бележки' ? ' (ред №' + c.kit + ')' : '') +
+      ': той е отделен пакет' + (c.kit !== 'бележки' ? ' със свой стикер' : '') + '. Не го забравяй.';
+  }
+  function dueWords(c) {
+    var l = c.left, k = dueCls(c);
+    if (k === 'red') return '⏰ ЗАКЪСНЯЛА ' + (-l) + (l === -1 ? ' ДЕН' : ' ДНИ');
+    if (k === 'yel') return l === 0 ? '⏰ СРОКЪТ Е ДНЕС' : '⏰ ' + (l === 1 ? 'ОСТАВА 1 ДЕН' : 'ОСТАВАТ ' + l + ' ДНИ');
+    return '';
+  }
+  function subSet(t) { $('cardSub').textContent = t; $('cardSub').hidden = !t; }
   function showWarn(t) { $('cardWarn').textContent = t; $('cardWarn').hidden = !t; }
   function startCount() {
     counting = true; countT0 = Date.now();
@@ -792,7 +852,9 @@
     $('cntFill').style.width = '0';
     $('cntSmall').textContent = msg || 'броенето е спряно: натисни, за да запишеш';
   }
-  $('scrCard').addEventListener('pointerdown', function (e) { if (counting && !$('cnt').contains(e.target)) stopCount(); });
+  $('scrCard').addEventListener('pointerdown', function (e) {   // 1.3.0: чертежът (и цял екран) не спира броенето
+    if (counting && !$('cnt').contains(e.target) && !$('cardDrw').contains(e.target) && !$('drwFull').contains(e.target) && !miniEl().contains(e.target)) stopCount();
+  });
   $('cnt').onclick = function () { stopCount(' '); confirmSet(false); };
   $('cancelBtn').onclick = function () { stopCount(); cardReq = null; goHome(); };
   $('otherBtn').onclick = function () {
@@ -802,7 +864,7 @@
     clear(box);
     sug.opts.forEach(function (t) {
       if (t === S.target) return;
-      var b = el('button', 'b bg', '→ ' + t.toUpperCase());
+      var b = el('button', 'b bg', 'Смени на ' + t.toUpperCase());
       b.onclick = function () {
         S.target = t; S.skip = t !== sug.to && (sug.free || []).indexOf(t) === -1;   // лепене без LED: направо „Опаковано“ без предупреждение
         S.photo = needPhotoFor(S.card.st, t) ? S.photo : ''; paintAction();
@@ -1092,6 +1154,216 @@
       if (cur === 'scrHome' && document.activeElement !== $('manNum')) reloadIfNew();
     });
   }
+
+  // ---------------------------------------------------------------- чертежът в картата (1.3.0)
+  // Сървърът казва какво (c.dw): k = чертеж от Drive (иска се с op 'drw' и се пази в телефона), u = снимка от сайта,
+  // g = правоъгълник/кръг по размера. Телефонът завърта по „вертикално/хоризонтално“ и обръща огледално по „вляво/вдясно“
+  // (= страната на извивката): търси правата страна на чертежа и ако извивката е от другата страна, обръща.
+  var DRW_CACHE = 'vip-drw', drwSig = '', drwGen = 0, drwPre = false;
+  function drwReq(k) { return new Request('./drw/' + encodeURIComponent(k)); }
+  function drwCached(k) {
+    if (!window.caches) return Promise.resolve(null);
+    return caches.open(DRW_CACHE).then(function (c) { return c.match(drwReq(k)); }).then(function (r) { return r ? r.blob() : null; })
+      .catch(function () { return null; });
+  }
+  function drwFetch(k) {
+    return api('drw', { k: k }, 30000).then(function (j) {
+      if (j.level !== 'ok' || !j.b64) throw new Error(j.title || 'няма чертеж');
+      var bin = atob(j.b64), a = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+      var blob = new Blob([a], { type: j.mime || 'image/jpeg' });
+      if (window.caches) caches.open(DRW_CACHE).then(function (c) { return c.put(drwReq(k), new Response(blob)); }).catch(function () {});
+      return blob;
+    });
+  }
+  function drwBlob(k) { return drwCached(k).then(function (b) { return b || drwFetch(k); }); }
+  /** Чертежите за поръчките в списъка: един по един във фон, докато сме на началния екран (после картата е веднага). */
+  function drwPrefetch() {
+    if (drwPre || !window.caches || !S.list) return;
+    var keys = [];
+    (S.list.items || []).forEach(function (i) { if (i.dw && i.dw.k && keys.indexOf(i.dw.k) < 0) keys.push(i.dw.k); });
+    drwPre = true;
+    var n = 0;
+    (function next() {
+      if (!keys.length || n >= 60 || cur !== 'scrHome' || document.hidden || !S.online) { drwPre = false; return; }
+      var k = keys.shift();
+      drwCached(k).then(function (b) {
+        if (b) return next();
+        n++;
+        drwFetch(k).then(function () { setTimeout(next, 1500); }, function () { drwPre = false; });
+      });
+    })();
+  }
+  function dirWant(dir) {
+    var d = String(dir || '');
+    return { side: /вляво|ляво|(^|[^a-z])l([^a-z]|$)/i.test(d) ? 'L' : /вдясно|дясно|(^|[^a-z])r([^a-z]|$)/i.test(d) ? 'R' : '',
+             rot: /хоризонт/i.test(d) ? 'h' : /вертикал/i.test(d) ? 'v' : '' };
+  }
+  /** Коя страна на чертежа е права (дълга непрекъсната вертикална линия): 'L', 'R', или '' (двете/никоя). */
+  function straightSide(cv) {
+    var W = cv.width, H = cv.height, d;
+    try { d = cv.getContext('2d').getImageData(0, 0, W, H).data; } catch (e) { return ''; }
+    var dark = function (x, y) { var i = (y * W + x) * 4; return d[i] + d[i + 1] + d[i + 2] < 480; };
+    // съдържанието: първият и последният ред с тъмен пиксел
+    var top = H, bot = 0, y, x;
+    for (y = 0; y < H; y += 2) for (x = 0; x < W; x += 2) if (dark(x, y)) { if (y < top) top = y; if (y > bot) bot = y; break; }
+    var need = Math.max(20, (bot - top) * 0.4), best = { L: 0, R: 0 };
+    var edge = Math.max(2, Math.round(W * 0.025));   // пунктирът по самия ръб на някои файлове (POLUKRYG) не е част от формата
+    for (x = edge; x < W - edge; x++) {
+      var run = 0, gap = 0, mx = 0;
+      for (y = top; y <= bot; y++) {
+        if (dark(x, y) || dark(x - 1, y) || dark(x + 1, y)) { run += gap + 1; gap = 0; if (run > mx) mx = run; }
+        else if (++gap > 2) { run = 0; gap = 0; }
+      }
+      if (mx >= need) { var side = x < W / 2 ? 'L' : 'R'; if (mx > best[side]) best[side] = mx; }
+    }
+    // двете страни прави (правоъгълник) или никоя (овал, кръг) → не се обръща
+    if (best.L && !best.R) return 'L';
+    if (best.R && !best.L) return 'R';
+    return '';
+  }
+  /** Картинката → платно: завъртяна по „вертикално/хоризонтално“, огледална по „вляво/вдясно“. */
+  function drwCanvas(img, dir, analyse) {
+    var w = dirWant(dir), iw = img.naturalWidth, ih = img.naturalHeight, rot = (w.rot === 'h' && ih > iw * 1.15) || (w.rot === 'v' && iw > ih * 1.15);
+    var sc = Math.min(1, 1400 / Math.max(iw, ih)), cw = Math.round(iw * sc), ch = Math.round(ih * sc);
+    var cv = document.createElement('canvas'); cv.width = rot ? ch : cw; cv.height = rot ? cw : ch;
+    var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    if (rot) { g.translate(cv.width, 0); g.rotate(Math.PI / 2); }
+    g.drawImage(img, 0, 0, cw, ch);
+    var flip = false;
+    if (analyse && w.side) {
+      var st = straightSide(cv);
+      if (st) flip = (st === 'L' ? 'R' : 'L') !== w.side;   // извивката е срещу правата страна
+    }
+    if (!flip) return { cv: cv, flip: false, rot: rot };
+    var cv2 = document.createElement('canvas'); cv2.width = cv.width; cv2.height = cv.height;
+    var g2 = cv2.getContext('2d'); g2.translate(cv2.width, 0); g2.scale(-1, 1); g2.drawImage(cv, 0, 0);
+    return { cv: cv2, flip: true, rot: rot };
+  }
+  function drwSvg(dw) {
+    var w = +dw.w || 60, h = +dw.h || (dw.g === 'circle' ? w : 100), m = Math.max(w, h), W = 100 * w / m, H = 100 * h / m;
+    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '-3 -3 ' + (W + 6) + ' ' + (H + 6));
+    var sh = document.createElementNS(ns, dw.g === 'circle' ? 'ellipse' : 'rect');
+    if (dw.g === 'circle') { sh.setAttribute('cx', W / 2); sh.setAttribute('cy', H / 2); sh.setAttribute('rx', W / 2); sh.setAttribute('ry', H / 2); }
+    else { sh.setAttribute('width', W); sh.setAttribute('height', H); }
+    sh.setAttribute('fill', '#fff'); sh.setAttribute('stroke', '#222'); sh.setAttribute('stroke-width', '0.9');
+    svg.appendChild(sh);
+    return svg;
+  }
+  /** Малка картинка с удебелени линии: тънките линии на чертежа при смаляване изчезват. */
+  function drwThick(cv) {
+    var M = 360, sc = M / Math.max(cv.width, cv.height), w = Math.max(1, Math.round(cv.width * sc)), h = Math.max(1, Math.round(cv.height * sc));
+    var t = document.createElement('canvas'); t.width = w; t.height = h;
+    var g = t.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(cv, 0, 0, w, h);
+    try {
+      var im = g.getImageData(0, 0, w, h), d = im.data, ink = new Uint8Array(w * h), out = new Uint8Array(w * h), i, x, y, dx, dy, R = 3;
+      for (i = 0; i < w * h; i++) ink[i] = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] < 3 * 240 ? 1 : 0;   // всяка следа от линия
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (ink[y * w + x]) {   // удебеляване: пунктирът става плътна линия
+        for (dy = -R; dy <= R; dy++) for (dx = -R; dx <= R; dx++) {
+          var xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < w && yy < h) out[yy * w + xx] = 1;
+        }
+      }
+      for (i = 0; i < w * h; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = out[i] ? 34 : 255; d[i * 4 + 3] = 255; }
+      g.putImageData(im, 0, 0);
+    } catch (e) {}
+    var S2 = 120, k = S2 / Math.max(w, h), u = document.createElement('canvas');
+    u.width = Math.max(1, Math.round(w * k)); u.height = Math.max(1, Math.round(h * k));
+    u.getContext('2d').drawImage(t, 0, 0, u.width, u.height);
+    return u.toDataURL('image/png');
+  }
+  /** Малката картинка в списъка: същата като в картата (завъртяна и обърната), пази се в паметта. */
+  var THUMBS = {};
+  function drwThumb(dw, dir) {
+    var box = el('span', 'th');
+    if (!dw) { box.classList.add('none'); return box; }
+    if (dw.g) { box.appendChild(drwSvg(dw)); return box; }
+    if (dw.u) { var p = el('img'); p.src = dw.u; p.alt = ''; p.onerror = function () { box.classList.add('none'); clear(box); }; box.appendChild(p); return box; }
+    var sig = dw.k + '|' + (dir || '');
+    var show = function (url, flip) { clear(box); var im = el('img'); im.src = url; im.alt = ''; box.appendChild(im); box.classList.toggle('flip', !!flip); };
+    if (THUMBS[sig]) { show(THUMBS[sig].url, THUMBS[sig].flip); return box; }
+    drwBlob(dw.k).then(function (b) {
+      var src = URL.createObjectURL(b), img = new Image();
+      img.onload = function () {
+        var out = null;
+        try { out = drwCanvas(img, dir, true); } catch (e) {}
+        var url = src, flip = false;
+        if (out) { url = drwThick(out.cv); flip = out.flip; }   // смалено и с удебелени линии
+        THUMBS[sig] = { url: url, flip: flip }; show(url, flip);
+        if (url !== src) URL.revokeObjectURL(src);
+      };
+      img.src = src;
+    }, function () {});
+    return box;
+  }
+  var drwFullSrc = null, drwMiniEl = null;
+  function miniEl() { return drwMiniEl || (drwMiniEl = $('drwMini')); }   // по име не се намира, щом редовете се изчистят
+  function drwMini(node, flip) {   // горе вдясно в лентата: същата картинка, малка
+    var m = miniEl(); clear(m);
+    m.hidden = !node; m.classList.toggle('flip', !!flip);
+    if (node) m.appendChild(node);
+  }
+  function drwShow(c) {
+    var dw = c && !c.test ? c.dw : null, box = $('cardDrw'), sig = dw ? JSON.stringify(dw) + '|' + (c.dir || '') : '';
+    if (sig === drwSig && sig) return;   // същото (сървърът потвърди бързата карта): без мигане
+    drwFullClose();
+    drwSig = sig; drwFullSrc = null;
+    var gen = ++drwGen, inner = $('drwIn');
+    clear(inner); $('drwFlip').hidden = true; drwMini(null);
+    if (!dw) { box.hidden = true; return; }
+    box.hidden = false;
+    $('drwTag').textContent = dw.t || '';
+    $('drwTag').className = 'tag' + (dw.o ? ' o' : '');
+    $('dfNum').textContent = '№' + c.num + ' · ' + c.mon;
+    $('dfProd').textContent = String(c.product || '').split(/\s*\/\s*|,\s*(?=с LED|БЕЗ|без)/)[0].slice(0, 60);
+    $('dfNote').textContent = dw.t || '';
+    if (dw.g) { inner.appendChild(drwSvg(dw)); drwMini(drwSvg(dw)); drwFullSrc = { svg: dw }; return; }
+    var put = function (src, analyse, revoke) {
+      var img = new Image();
+      img.onload = function () {
+        if (gen !== drwGen) return;
+        var out;
+        try { out = drwCanvas(img, c.dir, analyse); } catch (e) { out = null; }
+        clear(inner);
+        if (out) {
+          var url = out.cv.toDataURL('image/jpeg', 0.9), im = el('img'); im.src = url; im.alt = 'Чертеж';
+          inner.appendChild(im); drwFullSrc = { url: url };
+          var mi = el('img'); mi.src = drwThick(out.cv); mi.alt = ''; drwMini(mi, out.flip);
+          $('drwFlip').hidden = !out.flip;
+          if (out.flip) $('dfNote').textContent = (dw.t || '') + ' · ↔ обърнато огледално по посоката';
+        } else { img.alt = 'Чертеж'; inner.appendChild(img); drwFullSrc = { url: src }; var mi2 = el('img'); mi2.src = src; drwMini(mi2); }
+        if (revoke) setTimeout(function () { URL.revokeObjectURL(src); }, 1000);
+      };
+      img.onerror = function () { if (gen === drwGen) { clear(inner); inner.appendChild(el('div', 'drwMsg', 'Картинката не се отвори.')); } };
+      img.src = src;
+    };
+    if (dw.u) {   // снимката от сайта: както е (без платно: сайтът е друг адрес)
+      var ph = el('img'); ph.src = dw.u; ph.alt = 'Снимка от сайта';
+      ph.onerror = function () { if (gen === drwGen) { clear(inner); inner.appendChild(el('div', 'drwMsg', 'Снимката ще се види, щом има интернет.')); } };
+      inner.appendChild(ph); drwFullSrc = { url: dw.u };
+      var pm = el('img'); pm.src = dw.u; pm.alt = ''; pm.onerror = function () { if (gen === drwGen) drwMini(null); }; drwMini(pm); return;
+    }
+    inner.appendChild(el('div', 'drwMsg', 'чертежът се зарежда…'));
+    drwBlob(dw.k).then(function (b) { if (gen === drwGen) put(URL.createObjectURL(b), true, true); },
+      function () { if (gen === drwGen) { clear(inner); inner.appendChild(el('div', 'drwMsg', S.online ? 'Чертежът не се зареди.' : 'Чертежът ще се види, щом има интернет.')); } });
+  }
+  function drwFullOpen() {
+    if (!drwFullSrc) return;
+    var pic = $('dfPic'); clear(pic);
+    if (drwFullSrc.svg) pic.appendChild(drwSvg(drwFullSrc.svg));
+    else { var im = el('img'); im.src = drwFullSrc.url; im.alt = 'Чертеж'; pic.appendChild(im); }
+    $('drwFull').hidden = false;
+  }
+  function drwFullClose() { $('drwFull').hidden = true; clear($('dfPic')); }
+  // сянка над закрепените бутони само когато са закрепени (мястото им в картата е под екрана)
+  if (window.IntersectionObserver) new IntersectionObserver(function (en) {
+    $('cardAct').classList.toggle('stuck', !en[0].isIntersecting && en[0].boundingClientRect.top > 0);
+  }).observe($('actEnd'));
+  $('cardDrw').onclick = drwFullOpen;
+  miniEl().onclick = function (e) { e.stopPropagation(); drwFullOpen(); };
+  $('dfClose').onclick = drwFullClose;
+
   window.addEventListener('hashchange', function () { if (parseLink(location.hash)) boot(); });
   boot();
 })();
