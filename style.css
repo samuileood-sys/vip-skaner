@@ -107,6 +107,7 @@ h3{font-size:13px;margin:6px 0 0;color:#444;text-transform:uppercase;letter-spac
 .cnt span{position:relative}
 .cnt small{display:block;position:relative;font-weight:normal;font-size:13px;margin-top:3px;opacity:.95}
 .cnt.tap{background:#111}
+.cnt.shoot{background:#111;font-size:21px}
 .cnt:disabled{opacity:.45}
 .photoBox{display:flex;flex-direction:column;gap:8px}
 .photoBox img{width:100%;max-height:34vh;object-fit:contain;border-radius:12px;background:#f0f0f0}

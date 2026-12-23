@@ -1,9 +1,9 @@
-/* ВИП Скенер 1.3.2: приложението на телефона за производството на ВИП Огледала.
+/* ВИП Скенер 1.3.3: приложението на телефона за производството на ВИП Огледала.
    В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.3.2';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана; 1.3.0: чертежът в картата; 1.3.1: „Смени на …“ в цвета на статуса; 1.3.2: снимка и при „Опаковано“
+  var VERSION = '1.3.3';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана; 1.3.0: чертежът в картата; 1.3.1: „Смени на …“ в цвета на статуса; 1.3.2: снимка и при „Опаковано“; 1.3.3: големият долен бутон отваря камерата, докато няма снимка
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -809,13 +809,14 @@
     if (needPhoto) {
       $('photoTip').textContent = photoTip(c, t);
       $('photoPrev').src = S.photo ? 'data:image/jpeg;base64,' + S.photo : '';
-      $('photoBtn').textContent = S.photo ? '📷 Снимай пак' : '📷 СНИМАЙ';
+      $('photoBtn').hidden = !S.photo;   // 1.3.3: докато няма снимка, снима големият долен бутон; тук остава само „Снимай пак“
     }
     var tap = warn.length > 0;
-    var b = $('cnt'); b.hidden = false; b.disabled = needPhoto && !S.photo; b.className = 'cnt' + (tap ? ' tap' : '');
-    $('cntTxt').textContent = '✓ ОТБЕЛЯЗВАМ ' + t.toUpperCase();
+    var shootNow = needPhoto && !S.photo;
+    var b = $('cnt'); b.hidden = false; b.disabled = false; b.className = 'cnt' + (shootNow ? ' shoot' : tap ? ' tap' : '');
+    $('cntTxt').textContent = shootNow ? '📷 СНИМАЙ' : '✓ ОТБЕЛЯЗВАМ ' + t.toUpperCase();
     $('cntFill').style.width = '0';
-    if (needPhoto && !S.photo) $('cntSmall').textContent = 'отключва се след снимката';
+    if (shootNow) $('cntSmall').textContent = 'после се отбелязва ' + t.toUpperCase();
     else if (tap) $('cntSmall').textContent = 'само с натискане';
     else startCount();
   }
@@ -858,7 +859,11 @@
   $('scrCard').addEventListener('pointerdown', function (e) {   // 1.3.0: чертежът (и цял екран) не спира броенето
     if (counting && !$('cnt').contains(e.target) && !$('cardDrw').contains(e.target) && !$('drwFull').contains(e.target) && !miniEl().contains(e.target)) stopCount();
   });
-  $('cnt').onclick = function () { stopCount(' '); confirmSet(false); };
+  $('cnt').onclick = function () {
+    if (S.card && S.target && needPhotoFor(S.card.st, S.target) && !S.photo) return shoot();
+    if (Date.now() - shotAt < 700) return;   // двойно докосване при снимането да не запише веднага, без да се види снимката
+    stopCount(' '); confirmSet(false);
+  };
   $('cancelBtn').onclick = function () { stopCount(); cardReq = null; goHome(); };
   $('otherBtn').onclick = function () {
     if (!S.card) return;   // картата още се зарежда
@@ -876,12 +881,14 @@
     });
     box.hidden = false;
   };
-  $('photoBtn').onclick = function () {
-    if (!S.card) return;
+  var shotAt = 0;
+  $('photoBtn').onclick = shoot;
+  function shoot() {
+    if (!S.card || S.busy) return;
     stopCount();
-    takePhoto(photoTip(S.card, S.target)).then(function (b64) { S.photo = b64; show('scrCard'); paintAction(); },
+    takePhoto(photoTip(S.card, S.target)).then(function (b64) { S.photo = b64; shotAt = Date.now(); show('scrCard'); paintAction(); },
                                                                    function () { show('scrCard'); paintAction(); });
-  };
+  }
   function reqTarget() {
     var r = cardReq || {};
     if (r.code) return { code: r.code };
