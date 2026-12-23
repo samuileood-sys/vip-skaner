@@ -1,5 +1,5 @@
 // ВИП Скенер: работи и без интернет (екраните). Заявките към сървъра (Google) не минават оттук.
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const CACHE = 'vip-skaner-' + VERSION;
 const SHELL = ['./', './index.html', './app.js', './sfx.js', './style.css', './manifest.webmanifest',
   './lib/zxing-reader.js', './lib/zxing_reader.wasm',
