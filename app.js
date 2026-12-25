@@ -1,9 +1,9 @@
-/* ВИП Скенер 1.3.3: приложението на телефона за производството на ВИП Огледала.
+/* ВИП Скенер 1.4.0: приложението на телефона за производството на ВИП Огледала.
    В този код няма ключове, адреси на сървъри и данни. Адресът и личният код идват от личния линк (след #).
    Всичко от сървъра се показва като текст (textContent), никога като HTML. */
 (function () {
   'use strict';
-  var VERSION = '1.3.3';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана; 1.3.0: чертежът в картата; 1.3.1: „Смени на …“ в цвета на статуса; 1.3.2: снимка и при „Опаковано“; 1.3.3: големият долен бутон отваря камерата, докато няма снимка
+  var VERSION = '1.4.0';   // 1.1.0 (13.12): всяко сканиране отива в „Дневник“; 1.2.0: картата веднага от телефона, търсене без месец; 1.2.1: „Назад“ на телефона; 1.2.2: снимката 1:1 с екрана; 1.3.0: чертежът в картата; 1.3.1: „Смени на …“ в цвета на статуса; 1.3.2: снимка и при „Опаковано“; 1.3.3: големият долен бутон отваря камерата, докато няма снимка; 1.4.0 (23.12): второ сканиране веднага след запис дава следващия статус (до 60 сек: с две натискания), другите огледала от поръчката са бутони, „← Назад“ горе и долу
   var LS = 'vipska.';
   var MONTHS = ['ЯНУАРИ', 'ФЕВРУАРИ', 'МАРТ', 'АПРИЛ', 'МАЙ', 'ЮНИ', 'ЮЛИ', 'АВГУСТ', 'СЕПТЕМВРИ', 'ОКТОМВРИ', 'НОЕМВРИ', 'ДЕКЕМВРИ'];
   var TEST_CODE = '0000000000';
@@ -13,6 +13,24 @@
   var S = { server: '', key: '', name: '', mode: '', list: null, queue: [], qres: [], card: null, target: '', skip: false,
             photo: '', online: navigator.onLine, busy: false, deferredInstall: null, jq: [] };
 
+  /** 1.4.0: страницата и кодът са от различни версии (обновяване по средата) → взима ги наново, вместо да остане празен екран. */
+  if (document.documentElement.getAttribute('data-v') !== VERSION) {
+    var mix = 9;
+    try { mix = Number(sessionStorage.getItem('vipska.mix') || 0); sessionStorage.setItem('vipska.mix', String(mix + 1)); } catch (e) {}
+    var mt = $('gateTitle'), mg = $('scrGate');
+    if (mg) mg.hidden = false;
+    if (mt) mt.textContent = mix < 4 ? 'Приложението се обновява…' : 'Затвори приложението и го отвори пак след 10 минути';
+    if (mix < 4) setTimeout(function () {
+      var drop = navigator.serviceWorker ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.unregister(); }) : Promise.resolve();
+      drop.then(function () { return window.caches ? caches.keys() : []; })
+        .then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf('vip-skaner-') === 0; }).map(function (x) { return caches.delete(x); })); })
+        .then(function () { return Promise.all(['./', 'index.html', 'app.js', 'style.css'].map(function (u) { return fetch(u, { cache: 'reload' }); })); })
+        .catch(function () {}).then(function () { location.reload(); });
+    }, mix ? 5000 : 200);
+    return;
+  }
+  try { sessionStorage.removeItem('vipska.mix'); } catch (e) {}
+
   // ---------------------------------------------------------------- памет на телефона
   function lsGet(k, def) { try { var v = localStorage.getItem(LS + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
   function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch (e) { return false; } }   // false = пълна памет
@@ -21,8 +39,9 @@
     S.list = lsGet('list', null); S.queue = lsGet('queue', []); S.qres = lsGet('qres', []); S.jq = lsGet('jq', []);
   }
   function wipe(all) {
-    ['list', 'queue', 'qres'].concat(all ? ['server', 'key', 'name', 'mode'] : []).forEach(function (k) { localStorage.removeItem(LS + k); });
-    S.list = null; S.queue = []; S.qres = [];
+    // 1.4.0: чакащите записи (със снимките) остават в телефона и тръгват, щом достъпът се върне (досега се губеха)
+    ['list'].concat(all ? ['server', 'key', 'name', 'mode'] : []).forEach(function (k) { localStorage.removeItem(LS + k); });
+    S.list = null;
     lastRefresh = 0;   // списъкът да се зареди веднага (иначе до 60 сек празен след ново активиране)
     if (all) { S.server = ''; S.key = ''; S.name = ''; S.mode = ''; S.jq = []; localStorage.removeItem(LS + 'jq'); }
   }
@@ -127,8 +146,10 @@
   var SCREENS = ['scrGate', 'scrHome', 'scrCard', 'scrIssue', 'scrShot', 'scrRes', 'scrToday', 'scrHelp'];
   var cur = '';
   function show(id) {
+    if (id !== 'scrHome') hushMsgOff();
+    if (id === 'scrHome') rootCard = null; else { S.findNum = ''; $('missBox').hidden = true; if (S.bulk) bulkOff(); }
     SCREENS.forEach(function (s) { $(s).hidden = s !== id; });
-    if (id !== 'scrCard') drwFullClose();
+    if (id !== 'scrCard') { drwFullClose(); $('leaveBox').hidden = true; }
     cur = id;
     window.scrollTo(0, 0);
     if (id === 'scrHome') { startCamera(); wakeLock(true); } else if (id !== 'scrShot') { stopScan(); }
@@ -141,7 +162,7 @@
   // вместо да затвори приложението. Един запис в историята стои, докато не сме на началния екран.
   var trap = false, popSkip = false;
   function syncTrap() {
-    var inner = cur !== 'scrHome' && cur !== 'scrGate' && cur !== '';
+    var inner = cur !== 'scrHome' && cur !== 'scrGate' && cur !== '' || cur === 'scrHome' && (!!S.bulk || !$('missBox').hidden);
     try {
       if (inner && !trap) { history.pushState({ vipska: 1 }, ''); trap = true; }
       else if (!inner && trap) { trap = false; popSkip = true; history.back(); }
@@ -153,24 +174,105 @@
     backStep();
     syncTrap();
   });
-  /** Същото като бутона „Назад“/„Отказ“ на екрана; броенето спира, нищо не се записва. */
+  /** Същото като бутона „← Назад“ на екрана; броенето спира, нищо не се записва. */
   function backStep() {
-    if (cur === 'scrShot') $('shotBack').click();
+    if (!$('leaveBox').hidden) $('leaveBox').hidden = true;   // „Назад“ на телефона: остава на картата
+    else if (!$('missBox').hidden) missClose();
+    else if (S.bulk && cur === 'scrHome') bulkEnd();
+    else if (cur === 'scrShot') $('shotBack').click();
     else if (cur === 'scrIssue') $('issueBack').click();
-    else if (cur === 'scrCard') { if (!$('drwFull').hidden) drwFullClose(); else $('cancelBtn').click(); }
+    else if (cur === 'scrCard') { if (!$('drwFull').hidden) drwFullClose(); else cardBack(); }
     else if (cur === 'scrRes') { clearTimeout(resTimer); goHome(); }
     else if (cur === 'scrToday' || cur === 'scrHelp') goHome();
   }
+  $('topBack').onclick = function () { backStep(); };   // и докато се записва: записът продължава отзад
   function renderTop() {
+    // 1.4.0: „← Назад“ горе вляво на всеки вътрешен екран (същото като „Назад“ на телефона); от друго огледало на поръчката връща към сканираното
+    var inner = /^(scrCard|scrIssue|scrToday|scrHelp|scrRes)$/.test(cur) || cur === 'scrHome' && !!S.bulk;
+    $('topBack').hidden = !inner; $('topName').hidden = inner;
+    $('topBack').textContent = '← Назад' + (cur === 'scrCard' && rootCard ? ' към №' + rootCard.card.num : '');
     var t = S.name ? S.name + ' · ' : '';
     t += S.online ? '✓ онлайн' : '⚠ без връзка';
     $('topInfo').textContent = S.key ? t : '';
-    $('hello').textContent = 'Здравей, ' + S.name + '!'; $('hello').hidden = !(S.key && S.name);   // 1.3.0: поздрав на началния екран
+    $('hello').textContent = 'Здравей, ' + S.name + '!'; $('hello').hidden = !(S.key && S.name) || !!S.bulk;   // 1.3.0: поздрав на началния екран
     $('probaBar').hidden = !(S.key && S.mode === 'proba');
-    $('queueBar').hidden = !S.queue.length;
-    $('queueBar').textContent = '⏳ ' + S.queue.length + (S.queue.length === 1 ? ' сканиране чака' : ' сканирания чакат') + ' връзка' +
-      (S.memFull ? ' · ПАМЕТТА Е ПЪЛНА: не затваряй приложението, докато не тръгнат' : '');
+    // 1.4.0: какво става отзад: чакащи записи, запис в ход (човекът вече е на друг екран), току-що записано
+    var n = S.queue.length, bg = S.busy && S.card !== S.busyCard || S.busy && cur !== 'scrCard' && cur !== 'scrIssue', qt = '';
+    if (n) qt = '⏳ ' + n + (n === 1 ? ' сканиране чака' : ' сканирания чакат') + (S.online ? (n === 1 ? ' да се запише' : ' да се запишат') : ' връзка') +
+                (S.memFull ? ' · ПАМЕТТА Е ПЪЛНА: не затваряй приложението, докато не тръгнат' : '');
+    else if (bg) qt = '⏳ №' + ((S.busyInfo || {}).num || '') + ' се записва…';
+    else if (S.note) qt = S.note;
+    $('queueBar').hidden = !qt; $('queueBar').textContent = qt;
+    var bad = missList();
+    $('badBar').hidden = !(bad.length && S.key && cur === 'scrHome' && !S.bulk);
+    $('badBar').textContent = bad.length === 1 ? '⚠️ №' + ((bad[0].info || {}).num || '') + ' НЕ Е ЗАПИСАНО. Натисни тук.' : '⚠️ ' + bad.length + ' НЕ СА ЗАПИСАНИ. Натисни тук.';
   }
+
+  $('badBar').onclick = function () { missOpen(missList()[0]); };
+
+  // ---------------------------------------------------------------- „НЕ СЕ ЗАПИСА“: прозорец какво да се направи (1.4.0, 24.12)
+  // Отказан запис не изчезва: прозорецът казва с прости думи какво да се повтори, червената лента стои, докато огледалото не бъде
+  // отбелязано наистина (или работникът натисне „Разбрах“, когато няма какво да сканира). Не прекъсва картата и приемането: излиза на началния екран.
+  var missShown = {}, missCur = null;
+  function missList() { return S.qres.filter(function (r) { return r.level === 'err' && !r.fixed && Date.now() - r.at < 6048e5; }).reverse(); }
+  function pastSt(st, to) { return /^(Товарителница|Завършено)$/.test(st || '') || RANK[st] !== undefined && RANK[to] !== undefined && RANK[st] >= RANK[to]; }
+  /** Какво да направи работникът: { title, why, steps, scan }. scan = трябва ново сканиране; иначе само „Разбрах“. */
+  function missHelp(r) {
+    var i = r.info || {}, n = '№' + (i.num || ''), to = String(i.to || '').toUpperCase(), t = String(r.title || ''), mon = monLabel(i.sheet || '');
+    var again = ['Иди при огледало ' + n + (mon ? ' (' + mon + ')' : '') + '.', 'Сканирай стикера му пак.'];
+    var press = needPhotoFor('', i.to) ? 'Снимай го и натисни „ОТБЕЛЯЗВАМ ' + to + '“.' : 'Натисни „ОТБЕЛЯЗВАМ ' + to + '“.';
+    if (r.op === 'problem' || r.op === 'question') return { title: 'ОФИСЪТ НЕ ВИДЯ ' + (r.op === 'problem' ? 'ПРОБЛЕМА' : 'ВЪПРОСА') + ' ЗА ' + n, why: 'Съобщението ти не стигна до офиса.',
+      steps: again.concat(['Натисни „' + (r.op === 'problem' ? 'Има проблем' : 'Въпрос към офиса') + '“ и го изпрати пак.']), scan: true };
+    var head = n + ' НЕ СТАНА „' + to + '“';
+    if (/ОТКАЗАНА/.test(t)) return { title: n + ' Е ОТКАЗАНА', why: 'Клиентът се е отказал. Нищо не е записано.', steps: ['Не работи повече по ' + n + '.', 'Остави огледалото настрана.', 'Кажи на офиса, че е при теб.'] };
+    if (/СТАР МЕСЕЦ|НЕ СЕ ПРОМЕНЯ|НЕПОЗВОЛЕН|НАЗАД НЕ МОЖЕ|НЯМА Я|НЯМА ЛИСТ|НЯМА ТАКЪВ МЕСЕЦ|МАСТЕРЪТ|ДРУГ ЛИСТ/.test(t)) return { title: head, why: 'Телефонът не може да смени този статус. Може само офисът.', steps: ['Кажи на офиса: „' + n + (mon ? ', ' + mon : '') + ' е ' + to + '“.'] };
+    if (/ОФИСЪТ ПРОМЕНИ/.test(t)) return { title: head, why: 'Офисът е сменил нещо по тази поръчка.', steps: again.concat(['Прочети жълтото поле: какво е сменено.', 'Огледалото такова ли е? ' + press, 'Не е такова? Натисни „Въпрос към офиса“.']), scan: true };
+    if (/СТАТУСЪТ Е СМЕНЕН/.test(t)) return { title: head, why: 'Някой друг е сменил статуса преди теб' + (r.now ? ': сега е „' + r.now + '“.' : '.'), steps: again.concat(['Виж какво пише на големия бутон. Вярно ли е? Натисни го.']), scan: true };
+    if (/СНИМКА/.test(t)) return { title: head, why: 'Снимката липсва.', steps: again.concat([press]), scan: true };
+    return { title: head, why: 'Таблицата не го прие.', steps: again.concat([press, 'Ако пак не стане, кажи на офиса.']), scan: true };
+  }
+  function missOpen(r) {
+    if (!r) return;
+    missCur = r; missShown[r.sid] = 1;
+    var h = missHelp(r), d = new Date(r.at), day = d.toDateString() === new Date().toDateString() ? '' : ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ';
+    $('missTitle').textContent = '⚠️ ' + h.title;
+    $('missWhy').textContent = (r.op === 'set' ? 'Сканира го ' : 'Прати го ') + (day ? 'на ' : 'в ') + day + d.toTimeString().slice(0, 5) + '. ' + h.why;
+    var ol = $('missSteps'); clear(ol); h.steps.forEach(function (s) { ol.appendChild(el('li', '', s)); });
+    var more = missList().length - 1;
+    $('missMore').hidden = more < 1; $('missMore').textContent = more === 1 ? 'После има още 1 такова.' : 'После има още ' + more + ' такива.';
+    $('missGo').textContent = h.scan ? '📷 ОТИВАМ ДА ГО СКАНИРАМ' : 'РАЗБРАХ';
+    $('missLater').hidden = !h.scan;
+    $('missBox').hidden = false;
+    if (cur === 'scrHome') stopCamera();
+    beep('err'); syncTrap();
+  }
+  function missClose() { $('missBox').hidden = true; missCur = null; renderTop(); syncTrap(); if (cur === 'scrHome') startCamera(); }
+  /** Първото, за което още не е питано; веднъж на отваряне на приложението (после стои червената лента). */
+  function missAsk() {
+    if (cur !== 'scrHome' || S.bulk || !$('missBox').hidden || !S.key) return;
+    var m = missList().filter(function (r) { return !missShown[r.sid]; })[0];
+    if (m) missOpen(m);
+  }
+  /** Огледалото вече е на този статус (или по-напред): няма какво да се повтаря. */
+  function missFix(test) {
+    var ch = false;
+    S.qres.forEach(function (r) { if (r.level === 'err' && !r.fixed && test(r)) { r.fixed = 1; ch = true; } });
+    if (!ch) return;
+    lsSet('qres', S.qres);
+    if (missCur && missCur.fixed) missClose(); else renderTop();
+  }
+  $('missGo').onclick = function () {
+    var r = missCur; if (!r) return;
+    if (!missHelp(r).scan) { r.fixed = 1; lsSet('qres', S.qres); missClose(); missAsk(); return; }
+    missClose();
+    if (cur !== 'scrHome') goHome();
+    S.findNum = '№' + r.info.num; findMsg();
+  };
+  $('missLater').onclick = function () { missClose(); };
+  /** Надписът на камерата казва кое огледало се търси. */
+  function findMsg() { if (!S.findNum || cur !== 'scrHome') return; var m = $('camMsg'); clearTimeout(msgTimer); m.className = 'camMsg say'; m.textContent = 'Сега сканирай стикера на ' + S.findNum; }
+  var noteTimer = null;
+  function note(t) { S.note = t; renderTop(); clearTimeout(noteTimer); noteTimer = setTimeout(function () { S.note = ''; renderTop(); }, 5000); }
 
   // ---------------------------------------------------------------- сървърът
   function NetErr(msg) { this.message = msg; this.net = true; }
@@ -199,10 +301,11 @@
   }
   function setOnline(v) { if (S.online !== v) { S.online = v; renderTop(); } }
   function meta(j) {
+    if (j.level !== 'blocked' && S.blocked) { S.blocked = 0; setTimeout(flushQueue, 50); }   // достъпът е върнат: чакащите тръгват веднага
     if (j.name && j.name !== S.name) { S.name = j.name; lsSet('name', j.name); }
     if (j.mode && j.mode !== S.mode) { S.mode = j.mode; lsSet('mode', j.mode); }
     if (j.level === 'blocked') {
-      wipe(!!j.revoked);
+      wipe(!!j.revoked); S.blocked = Date.now();
       gateBlocked(j);
       throw { handled: true };
     }
@@ -268,7 +371,8 @@
         gate({ title: j.title || 'НЕ СТАНА', text: j.detail || '', paste: true, note: 'Ако имаш друг линк, постави го тук.' });
         return;
       }
-      S.key = j.key; S.name = j.name; S.mode = j.mode;
+      S.key = j.key; S.name = j.name; S.mode = j.mode; S.blocked = 0;
+      S.queue = S.queue.filter(function (x) { return !x.who || x.who === j.name; }); lsSet('queue', S.queue);   // телефонът е минал към друг човек: чуждите записи не тръгват от негово име
       lsSet('server', S.server); lsSet('key', S.key); lsSet('name', S.name); lsSet('mode', S.mode);
       try { history.replaceState(null, '', location.pathname); } catch (e) {}
       beep('ok');
@@ -318,7 +422,7 @@
       activate(link);
       return;
     }
-    if (S.key && serverUrl(S.server)) { goHome(); return; }
+    if (S.key && serverUrl(S.server)) { goHome(); draftAsk(); return; }
     gate({ title: 'Приложението не е активирано', text: 'Всеки работник има личен линк от собственика.',
            steps: ['Отвори личния си линк.', 'Или го копирай и натисни „Постави линка“.'],
            b1: { t: 'Постави линка', f: pasteLink }, paste: true });
@@ -347,6 +451,7 @@
     clearInterval(listTimer);
     listTimer = setInterval(function () { if (cur === 'scrHome' && !document.hidden) refresh(true); }, 180000);
     flushQueue();
+    missAsk(); syncTrap();
   }
   var lastRefresh = 0;
   function refresh(force) {
@@ -355,7 +460,15 @@
     return api('hello', {}, 25000).then(function (j) {
       if (j.level === 'update') return askUpdate(j);
       setTimeout(flushLog, 300);   // чакащи сканирания (от времето без интернет)
-      if (j.list) { S.list = j.list; lsSet('list', j.list); }
+      if (j.list) {
+        S.list = j.list; lsSet('list', j.list);
+        var by = {}; (j.list.items || []).forEach(function (i) { by[i.s + '|' + i.n] = i.st; });
+        missFix(function (r) {   // оправено от друг (офисът, скенерът на бюрото): не се иска пак
+          if (r.op !== 'set' || !missHelp(r).scan) return false;
+          var st = by[infoKey(r.info)];
+          return st === undefined ? !!missShown[r.sid] : pastSt(st, r.info.to);
+        });
+      }
       if (j.today) setTodayCount(j.today);
       renderList();
       drwPrefetch();
@@ -479,7 +592,8 @@
   function startCamera() {
     if (cur !== 'scrHome') return;
     $('camStart').hidden = true;
-    if (stream) { video.srcObject = stream; startScan(); return; }
+    if (!$('missBox').hidden) return;
+    if (stream) { video.srcObject = stream; findMsg(); startScan(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail('Този браузър не дава камера. Ползвай „Снимай баркода“.'); return; }
     $('camMsg').textContent = 'камерата се включва…';
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } })
@@ -494,7 +608,7 @@
         if (caps.focusMode && caps.focusMode.indexOf('continuous') > -1) adv.push({ focusMode: 'continuous' });
         if (caps.zoom && caps.zoom.max >= 1.5) adv.push({ zoom: Math.min(2, caps.zoom.max) });
         if (adv.length) tr.applyConstraints({ advanced: adv }).catch(function () {});
-        $('camMsg').textContent = 'насочи към баркода (10-15 см)';
+        $('camMsg').textContent = 'насочи към баркода (10-15 см)'; findMsg();
         startScan();
       })
       .catch(function (e) {
@@ -508,12 +622,15 @@
     if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
     video.srcObject = null; torchOn = false; $('torchBtn').classList.remove('on');
   }
-  function startScan() {
-    scanning = true;
+  function idleArm() {   // батерия: 60 сек без баркод → спира
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(function () {   // батерия: 60 сек без баркод → спира
+    idleTimer = setTimeout(function () {
       if (cur === 'scrHome') { stopCamera(); $('camStart').hidden = false; $('camStart').textContent = 'Натисни, за да сканираш'; $('camMsg').textContent = ''; }
     }, 60000);
+  }
+  function startScan() {
+    scanning = true; scanT0 = Date.now();
+    idleArm();
     zx().then(loop, function () { $('camMsg').textContent = 'Библиотеката за баркода не се зареди. Затвори и отвори приложението.'; });
   }
   function stopScan() { scanning = false; clearTimeout(idleTimer); }
@@ -565,17 +682,36 @@
       var bmp = r[1], k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
       var angs = [0, 15, -15, 30, -30, 45, -45], i = 0;
       var next = function () {
+        if (i >= angs.length && S.bulk) { beep('warn'); bulkSay('Не прочете баркода. Снимай по-отблизо.'); return; }
         if (i >= angs.length) { beep('err'); result({ level: 'err', title: 'НЕ ПРОЧЕТЕ БАРКОДА', detail: 'Снимай отблизо (10-15 см), с повече светлина, или напиши № най-долу.' }); return; }
         decodeFrom(bmp, 0, 0, bmp.width, bmp.height, w, h, angs[i++]).then(function (c) { if (c) onCode(c, true); else next(); }, next);
       };
       next();
     }, function () { result({ level: 'err', title: 'СНИМКАТА НЕ СЕ ОТВОРИ', detail: '' }); });
   };
-  var quiet = {};   // баркод → до кога камерата го пропуска (току-що записан)
+  /** 1.4.0 (23.12): второ ИСТИНСКО сканиране на току-що записан баркод отваря картата. Досега камерата го пропускаше 60 сек и „Готово“ → „Опаковано“ не ставаше.
+      След „Готово“ картата се отваря веднага (телефонът вече е бил отдръпнат за снимката). След запис без снимка и след „Назад“ стикерът може още да е
+      пред камерата: чака се да излезе от кадъра за AWAY_MS, иначе същата карта би се отваряла сама. quiet: баркод → { until, seen, rec }. */
+  var quiet = {}, AWAY_MS = 2500, scanT0 = 0, msgTimer = null;
+  function hush(code, ms, rec) { if (code && code !== TEST_CODE) quiet[code] = { until: Date.now() + ms, seen: Date.now(), rec: rec }; }
+  function hushMsg(code, rec) {
+    var p = parseCode(code), m = $('camMsg');
+    m.className = 'camMsg say';
+    m.textContent = (p ? '№' + p.num : 'Баркодът') + (rec ? ' е записано ✓ За' : ': за') + ' ново сканиране отдръпни телефона и опитай пак.';
+    clearTimeout(msgTimer); msgTimer = setTimeout(hushMsgOff, 3000);
+  }
+  function hushMsgOff() { clearTimeout(msgTimer); var m = $('camMsg'); if (!m.classList.contains('say')) return; m.className = 'camMsg'; m.textContent = 'насочи към баркода (10-15 см)'; }
   function onCode(code, fromPhoto) {
     var now = Date.now();
+    if (S.bulk) return bulkCode(code, fromPhoto);
     if (!fromPhoto && code === lastCode && now - lastCodeAt < 3000) return;
-    if (!fromPhoto && quiet[code] > now) { $('camMsg').textContent = 'този баркод е записан преди малко'; return; }
+    var qt = quiet[code];
+    if (!fromPhoto && qt && qt.until > now) {
+      var away = now - Math.max(qt.seen, scanT0);
+      qt.seen = now;
+      if (away < AWAY_MS) { hushMsg(code, qt.rec); return; }
+    }
+    delete quiet[code];
     lastCode = code; lastCodeAt = now;
     stopScan();
     beep('scan');
@@ -586,11 +722,13 @@
   }
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { hiddenAt = Date.now(); stopCount('броенето спря (екранът беше изключен): натисни, за да запишеш'); stopCamera(); closeShotCamera(); wakeLock(false); return; }
+    if (document.hidden) { hiddenAt = Date.now(); draftSave(); stopCount('броенето спря (екранът беше изключен): натисни, за да запишеш'); stopCamera(); closeShotCamera(); wakeLock(false); return; }
     checkUpdate();
+    draftDrop();   // приложението е живо: картата и снимката са си на екрана
     // след 10+ мин скрито: старата карта, резултатът, „Днес“ и „Помощ“ не остават на екрана (данните може да са други)
+    if (cur === 'scrCard' && S.photo && S.target && !S.busy) { if ($('leaveBox').hidden) leaveAsk(); return; }   // снимка без запис: пита
     if (hiddenAt && Date.now() - hiddenAt > 600000 && !S.busy && /^(scrCard|scrRes|scrToday|scrHelp)$/.test(cur)) { cardReq = null; clearTimeout(resTimer); goHome(); return; }
-    if (cur === 'scrHome') { if (reloadIfNew()) return; startCamera(); wakeLock(true); refresh(true); }
+    if (cur === 'scrHome') { if (reloadIfNew()) return; startCamera(); wakeLock(true); refresh(true); missAsk(); }
     else if (cur === 'scrShot') openShotCamera();
   });
   var wl = null;
@@ -601,17 +739,120 @@
     } catch (e) {}
   }
 
+  // ---------------------------------------------------------------- приемане: много „Налично“ поред (1.4.0, 24.12, собственикът: „харесва ми, да“)
+  // Всеки прочетен стикер отива веднага в опашката и се записва отзад; камерата не спира. Записва се само „Поръчано“ → „Налично“;
+  // всичко друго се показва в списъка и не се пипа. Сървърът проверява както при обикновено сканиране.
+  function bulkStart() {
+    S.bulk = { rows: [], by: {} }; S.findNum = ''; hushMsgOff();
+    bulkView(); startCamera(); syncTrap();
+  }
+  function bulkOff() { S.bulk = null; bulkView(); }
+  function bulkEnd() { bulkOff(); goHome(); }
+  function bulkView() {
+    var on = !!S.bulk;
+    ['homeTop2', 'bulkBtn', 'waitH', 'waitList', 'waitMore', 'manBox'].forEach(function (id) { $(id).hidden = on; });
+    $('bulkBox').hidden = !on; $('bulkHd').hidden = !on;
+    clearTimeout(bulkTimer); $('camMsg').className = 'camMsg';
+    renderTop(); if (on) bulkPaint();
+  }
+  var bulkTimer = null;
+  function bulkSay(t) { var m = $('camMsg'); m.className = 'camMsg say'; m.textContent = t; clearTimeout(bulkTimer); bulkTimer = setTimeout(function () { m.className = 'camMsg'; m.textContent = 'насочи към следващия стикер'; }, 2200); }
+  function bulkRow(num, text, st, note) { var r = { num: num, text: text || '', st: st, note: note || '' }; S.bulk.rows.unshift(r); return r; }
+  function bulkCode(code, fromPhoto) {
+    var B = S.bulk, now = Date.now(), p = parseCode(code), was = B.by[code];
+    if (was) {   // същият стикер още е пред камерата, или е сканиран втори път
+      if (now - was.seen > 2000) { beep('warn'); bulkSay((p ? '№' + p.num : 'Този стикер') + ' вече го сканира. Продължи със следващия.'); }
+      was.seen = now; return;
+    }
+    idleArm();
+    B.by[code] = { seen: now };
+    if (code === TEST_CODE) { beep('scan'); bulkRow('', 'Пробен стикер', 'skip', 'нищо не се записва'); return bulkPaint(); }
+    if (!p) { beep('err'); bulkRow('', 'Непознат баркод', 'bad', 'това не е стикер на огледало'); return bulkPaint(); }
+    var req = { code: code, _p: p, t0: now }, c = cachedCard(req);
+    if (c) return bulkTake(req, c, bulkRow(p.num, bulkName(c), 'wait'));
+    // не е в списъка на телефона: пита се сървърът, камерата продължава
+    var row = bulkRow(p.num, monLabel(p.sheet), 'wait', 'търси се…');
+    beep('scan'); bulkSay('№' + p.num + ': търси се…'); bulkPaint();
+    api('look', { code: code }, 20000).then(function (j) {
+      if (S.bulk !== B) { if (j.card) jlog(req, j.card.st || 'празно', 'приемане поред, без запис'); return; }
+      if (!j.card) { row.st = 'bad'; row.note = tempErr(j) ? 'сканирай го пак' : (/НЯМА/.test(j.title || '') ? 'няма такава поръчка: кажи на офиса' : String(j.title || 'не може').toLowerCase()); if (tempErr(j)) delete B.by[code]; beep('err'); return bulkPaint(); }
+      row.text = bulkName(j.card); bulkTake(req, j.card, row, true);
+    }).catch(function (e) {
+      if (e && e.handled || S.bulk !== B) return;
+      row.st = 'bad'; row.note = 'не е в телефона, а няма връзка: сканирай го пак после'; delete B.by[code]; beep('err'); bulkPaint();
+    });
+  }
+  function bulkName(c) { return String(c.product || '').replace(/^Огледало\s+(?=[А-ЯA-Z])/, '').split(/\s+\/\s+/)[0].slice(0, 60); }
+  /** „Поръчано“ → в опашката като „Налично“. Останалото не се пипа: казва защо. */
+  function bulkTake(req, c, row, late) {
+    var sug = c.sug || {}, r = RANK[c.st], no = '';
+    if (sug.red || c.cancelled) no = 'ОТКАЗАНА: остави го настрана и кажи на офиса';
+    else if (c.can_write === false) no = 'от стар месец: кажи на офиса';
+    else if (pastSt(c.st, 'Налично')) no = 'вече е „' + c.st + '“';
+    else if (r !== 1) no = 'на „' + (c.st || 'празно') + '“ е: сканирай го отделно';
+    else if ((c.chg || []).length) no = 'офисът е сменил нещо: сканирай го отделно';
+    jlog(req, c.st || 'празно', 'приемане поред');
+    if (no) {
+      row.st = /^вече/.test(no) ? 'skip' : 'bad'; row.note = no;
+      beep(row.st === 'skip' ? 'warn' : 'err'); bulkSay('№' + c.num + ': ' + no); return bulkPaint();
+    }
+    row.sid = newSid(); row.note = '';
+    enqueue('set', { code: req.code, sid: row.sid, expect: c.st, to: 'Налично', skip: false, auto: false, chg: 0 }, { num: c.num, sheet: c.sheet, from: c.st, to: 'Налично' });
+    if (!late) { beep('nal'); bulkSay('№' + c.num + ' ✓ Следващият'); }
+    bulkPaint(); setTimeout(flushQueue, 50);
+  }
+  /** Сървърът отговори за ред от списъка. */
+  function bulkMark(sid, j) {
+    if (!S.bulk) return;
+    var row = S.bulk.rows.filter(function (r) { return r.sid === sid; })[0]; if (!row) return;
+    row.st = j.level === 'err' ? 'bad' : 'ok'; row.note = j.level === 'err' ? 'НЕ се записа: като натиснеш „Назад“, пише какво да направиш' : '';
+    bulkPaint();
+  }
+  function bulkPaint() {
+    if (!S.bulk) return;
+    var rows = S.bulk.rows, n = function (s) { return rows.filter(function (r) { return r.st === s; }).length; }, ok = n('ok'), w = n('wait'), bad = n('bad');
+    $('bulkCnt').textContent = ok + w ? (ok + w) + (ok + w === 1 ? ' огледало' : ' огледала') + ' на „Налично“' + (w ? ' · ' + w + (w === 1 ? ' се записва' : ' се записват') : ' · всички са записани ✓') + (bad ? ' · ' + bad + ' за проверка' : '')
+                                      : bad ? bad + ' за проверка' : 'Сканирай първото огледало.';
+    var box = $('bulkList'); clear(box);
+    rows.forEach(function (r) {
+      var b = el('div', 'li bk-' + r.st), t = el('span', 't', (r.num ? '№' + r.num + ' · ' : '') + r.text);
+      if (r.note) t.appendChild(el('i', '', r.note));
+      b.appendChild(t); b.appendChild(el('span', 'r', r.st === 'ok' ? '✓' : r.st === 'wait' ? '⏳' : r.st === 'bad' ? '⚠️' : '')); box.appendChild(b);
+    });
+  }
+  $('bulkBtn').onclick = bulkStart;
+  $('bulkEnd').onclick = bulkEnd;
+
   // ---------------------------------------------------------------- картата
   var cardReq = null, countT0 = 0, countRaf = 0, counting = false;
+  /** 1.4.0: другите огледала от поръчката са бутони. Сканираната карта чака (със снимката ѝ) и „← Назад“ я връща такава, каквато беше. */
+  var rootCard = null;
+  function openSib(num) {
+    if (busyHere() || S.pending || !S.card) return;
+    if (rootCard && rootCard.card.num === num) { backToRoot(); return; }
+    var sheet = S.card.sheet;
+    stopCount();
+    if (!rootCard) rootCard = { req: cardReq, card: S.card, target: S.target, skip: S.skip, photo: S.photo, offline: S.offline, flash: S.flash, dbl: S.dbl };
+    openCard({ num: num, ym: ymOf(sheet), sib: true });
+  }
+  function backToRoot() {
+    var r = rootCard; if (!r) return;
+    stopCount();
+    rootCard = null; cardReq = r.req; S.card = r.card; S.target = r.target; S.skip = r.skip; S.photo = r.photo; S.offline = r.offline; S.flash = r.flash; S.dbl = r.dbl;
+    S.pending = false; S.waitConfirm = '';
+    renderInfo(S.card); paintAction(); stopCount();   // без ново броене: натиска се
+    show('scrCard');
+  }
   function openCard(req) {
-    cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = ''; S.pending = false; S.waitConfirm = ''; S.flash = '';
+    if (!req.sib) rootCard = null;
+    cardReq = req; S.card = null; S.target = ''; S.skip = false; S.photo = ''; S.pending = false; S.waitConfirm = ''; S.flash = ''; S.dbl = false;
     $('manNum').value = ''; if (!req.man) $('manMonth').value = ''; renderSug();   // избраният месец остава само при търсене по месец
     $('cardTitle').textContent = 'Зарежда…';
     $('cardSub').hidden = false;
     $('cardSub').textContent = req.code === TEST_CODE ? 'пробен стикер' : (req._p ? '№' + req._p.num + ' · ' + monLabel(req._p.sheet) : '№' + req.num);
     $('cardHd').className = 'hd grey';
     drwSig = ''; drwGen++; drwMini(null); $('cardDrw').hidden = true;   // чертежът на предишната поръчка не остава
-    ['cardWarn', 'cardOrd', 'cardQ', 'cardTip', 'photoBox', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
+    ['cardWarn', 'cardOrd', 'cardQ', 'cardTip', 'photoBox', 'photoTip', 'cnt', 'otherBox', 'otherBtn'].forEach(function (id) { $(id).hidden = true; });
     clear($('cardGrid'));
     show('scrCard');
     // 1.2.0: картата веднага от списъка в телефона (всички неопаковани); сървърът проверява отзад, преди да се запише
@@ -622,22 +863,41 @@
     req.t0 = Date.now();
     api('look', q, 20000).then(function (j) {
       if (j.level === 'update') { if (cardReq === req) { S.pending = false; stopCount(); askUpdate(j); } return; }
+      if (!j.card && tempErr(j)) throw new NetErr('сървърът не отговори');   // 1.4.0: временна грешка на Google = както без връзка
       if (j.card) jlog(req, j.card.st || 'празно', '');
       else if (j.level === 'err' || j.level === 'warn') jlog(req, '', j.title || '');
       if (cardReq !== req) return;
+      if (j.card) missFix(function (r) { return r.op === 'set' && infoKey(r.info) === infoKey(j.card) && pastSt(j.card.st, r.info.to); });
       if (!j.card) { S.pending = false; stopCount(); beep('err'); return result(j); }
+      withPending(j.card);
       if (quick && S.card === quick) mergeCard(j.card);
       else { S.pending = false; renderCard(j.card, false); }
     }).catch(function (e) {
       if (e && e.handled) return;
       var c = quick || cachedCard(req);
-      jlog(req, c ? (c.st || 'празно') : '', 'без интернет');
+      jlog(req, c ? (c.st || 'празно') : '', S.online ? 'сървърът не отговори' : 'без интернет');
       if (cardReq !== req) return;
       if (quick && S.card === quick) { S.pending = false; S.waitConfirm = ''; S.offline = true; paintAction(); return; }
       if (c) renderCard(c, true);
-      else { beep('err'); result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Поръчката не е в списъка в телефона. Опитай пак, щом има интернет.' }); }
+      else { beep('err'); result(S.online ? { level: 'warn', title: 'СЪРВЪРЪТ НЕ ОТГОВОРИ', detail: 'Сканирай пак след малко.' }
+                                        : { level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Поръчката не е в списъка в телефона. Опитай пак, щом има интернет.' }); }
     });
   }
+  /** 1.4.0: статусът е сменен в последните 60 сек → бутонът за следващия иска две натискания. От този телефон времето е точно;
+      от друг телефон или от офиса „Лог“ дава само минутата, затова там се пита до около 2 мин (да не се изпусне). */
+  var lastSet = {}, sureAt = 0, sureTimer = null;
+  function justChanged(c) {
+    var l = lastSet[c.sheet + '|' + c.num];
+    if (l && l.to === c.st) return Date.now() - l.at < 60000;
+    return !!(c.recent && c.recent.to && !c.recent.proba && c.recent.ago <= 2);
+  }
+  function sureOn() {
+    sureAt = Date.now();
+    $('cnt').className = 'cnt sure'; $('cntTxt').textContent = 'НАТИСНИ ОЩЕ ВЕДНЪЖ';
+    $('cntSmall').textContent = 'току-що стана „' + S.card.st + '“. Наистина ли вече е ' + S.target.toUpperCase() + '?';
+    clearTimeout(sureTimer); sureTimer = setTimeout(function () { if (sureAt) { sureAt = 0; if (cur === 'scrCard' && !busyHere() && !S.waitConfirm) paintAction(); } }, 6000);
+  }
+  function sureOff() { sureAt = 0; clearTimeout(sureTimer); }
   /** Сървърът отговори, докато се вижда бързата карта. Същият статус → данните се допълват, броенето продължава;
       ново предупреждение → броенето спира (само с натискане); друг статус → картата отначало. */
   function mergeCard(sc) {
@@ -674,8 +934,14 @@
     var glue = /^Лепене/.test(it.pr || '');   // „Обработка“ от таблицата = classifyPrep, както на сървъра
     var c = { sheet: sheet, mon: monLabel(sheet), num: num, base: base, st: it.st, product: it.p, notes: it.nt, dir: it.dir, led: it.led,
               prep: it.pr, due: it.d, left: it.l, dw: it.dw || null, sib: [], cancelled: false, can_write: true, q: null, recent: null, glue: glue, sug: suggest(it.st, glue) };
-    var q = S.queue.filter(function (x) { return x.op === 'set' && x.info && x.info.sheet === sheet && x.info.num === num; }).pop();
-    if (q) { c.st = q.info.to; c.sug = suggest(c.st, glue); c.queued = q.info.to; }   // следващото сканиране продължава от чакащото
+    return withPending(c);
+  }
+  /** Има запис за това огледало, който още чака или се записва в момента → следващото сканиране продължава от него (1.4.0: и при карта от сървъра). */
+  function withPending(c) {
+    var key = c.sheet + '|' + c.num;
+    var q = S.queue.filter(function (x) { return x.op === 'set' && infoKey(x.info) === key; }).pop();
+    if (!q && S.busy && S.busyInfo && S.busyInfo.to && infoKey(S.busyInfo) === key) q = { info: S.busyInfo };
+    if (q && !c.cancelled && RANK[q.info.to] > (RANK[c.st] === undefined ? 9 : RANK[c.st])) { c.st = q.info.to; c.sug = suggest(c.st, c.glue); c.queued = q.info.to; c.recent = null; }
     return c;
   }
   var RANK = { '': 0, '---': 0, 'Нова': 0, 'Поръчано': 1, 'МДФ/МЕТАЛ': 1, 'Налично': 2, 'Готово': 3, 'Опаковано': 4 };
@@ -733,12 +999,14 @@
     var sl = el('div', 'line st'); sl.appendChild(el('b', '', 'Статус')); sl.appendChild(stPill(c.st)); g.appendChild(sl);
     var o = $('cardOrd'); clear(o); o.hidden = true; $('cardQ').hidden = true;
     if (c.sib && c.sib.length > 1) {
-      o.appendChild(el('b', '', 'Поръчка №' + c.base + ': '));
-      c.sib.forEach(function (s, i) {
-        var w = el('span', 'sib' + (s.me ? ' me' : ''));
-        w.appendChild(el('span', '', s.n + (s.me ? ' (това)' : '')));
-        w.appendChild(stPill(s.st, true));
-        o.appendChild(w);
+      // 1.4.0 (23.12, собственикът): малки бутони в цвета на статуса; натискаш и виждаш изработката и статуса на това огледало
+      o.appendChild(el('span', 'ordT', 'Поръчка №' + c.base + ':'));
+      c.sib.forEach(function (s) {
+        var b = el('button', 'sib ' + (ST_CLS[s.st] || 'sNew') + (s.me ? ' me' : ''));
+        b.type = 'button';
+        b.appendChild(el('b', '', s.n)); b.appendChild(el('span', '', s.st || 'празно'));
+        if (s.me) { b.disabled = true; b.setAttribute('aria-current', 'true'); } else { b.appendChild(el('i', '', '›')); b.onclick = function () { openSib(s.n); }; }
+        o.appendChild(b);
       });
       o.hidden = false;
     }
@@ -768,8 +1036,8 @@
   /** Заглавието, предупреждението, снимката и бутона според избраната стъпка. */
   function paintAction() {
     var c = S.card, sug = c.sug || {}, t = S.target, warn = [];
-    stopCount(); kitTip();
-    $('otherBox').hidden = true;
+    stopCount(); sureOff(); kitTip();
+    $('otherBox').hidden = true; $('photoTip').hidden = true;
     var hd = $('cardHd');
     if (sug.red || c.cancelled) {
       hd.className = 'hd black'; subSet('⛔ ОТКАЗАНА: НЕ Я РАБОТИ');   // червеното е за закъснял срок
@@ -792,33 +1060,37 @@
     hd.className = 'hd ' + dueCls(c);   // 1.3.0: цветът е по срока (като в таблицата), стъпката пише на бутона
     subSet(dueWords(c));   // 1.3.0: статусът е в реда „Статус“, на бутона пише какво се отбелязва; тук срокът с думи (жълто/червено)
     if (S.flash) warn.push(S.flash);
+    if ((cardReq || {}).sib) warn.push('Отворено от списъка, НЕ е сканирано. Провери №' + c.num + ' на стикера, преди да отбележиш.');   // 1.4.0: без броене
     if (sug.tap) warn.push(sug.tap);
     if (S.skip) warn.push('Прескача стъпка: от „' + (c.st || 'празно') + '“ направо към „' + t + '“.');
     if (c.recent && c.recent.ago < GUARD_MIN && c.recent.to) {
-      warn.push('Последна промяна преди ' + c.recent.ago + ' мин: → „' + c.recent.to + '“' + (c.recent.by ? ' (' + c.recent.by + (c.recent.time ? ', ' + c.recent.time : '') + ')' : '') +
+      warn.push('Последна промяна ' + (c.recent.ago < 1 ? 'току-що' : 'преди ' + c.recent.ago + ' мин') + ': → „' + c.recent.to + '“' + (c.recent.by ? ' (' + c.recent.by + (c.recent.time ? ', ' + c.recent.time : '') + ')' : '') +
                 (c.recent.proba ? ', проба' : '') + '. Наистина ли вече е ' + t.toUpperCase() + '?');
     }
-    if (S.offline) warn.push('Без връзка: данните са от списъка в телефона. Записът тръгва, щом има интернет.');
-    if (c.queued) warn.push('Вече е сканирано без интернет → „' + c.queued + '“ (чака връзка).');
+    if (S.offline) warn.push((S.online ? 'Сървърът не отговори' : 'Без връзка') + ': данните са от списъка в телефона. Записът тръгва сам' + (S.online ? ' след малко.' : ', щом има интернет.'));
+    if (c.queued) warn.push('Вече е отбелязано „' + c.queued + '“ (още чака да се запише).');
     if (c.addon) warn.push('Това е добавка, не огледало. Смени статуса само ако си сигурен.');
     (c.chg || []).forEach(function (x) { warn.push('ОФИСЪТ ПРОМЕНИ ' + String(x.f).toUpperCase() + (x.was ? ' (преди: ' + x.was + ')' : '') + '. Провери, преди да продължиш.'); });
     showWarn(warn.join('\n'));
     $('otherBtn').hidden = !(sug.opts && sug.opts.length > 1);
     var needPhoto = needPhotoFor(c.st, t);
-    $('photoBox').hidden = !needPhoto;
+    $('photoBox').hidden = !(needPhoto && S.photo);
+    $('photoTip').hidden = !needPhoto || !!S.photo;   // 1.4.0: указанието е между „СНИМАЙ“ и „Назад“
     if (needPhoto) {
       $('photoTip').textContent = photoTip(c, t);
       $('photoPrev').src = S.photo ? 'data:image/jpeg;base64,' + S.photo : '';
       $('photoBtn').hidden = !S.photo;   // 1.3.3: докато няма снимка, снима големият долен бутон; тук остава само „Снимай пак“
     }
-    var tap = warn.length > 0;
+    S.dbl = S.dbl || justChanged(c);   // веднъж открито, остава до затваряне на картата (снимката отнема време)
+    var tap = warn.length > 0 || S.dbl;
     var shootNow = needPhoto && !S.photo;
     var b = $('cnt'); b.hidden = false; b.disabled = false; b.className = 'cnt' + (shootNow ? ' shoot' : tap ? ' tap' : '');
     $('cntTxt').textContent = shootNow ? '📷 СНИМАЙ' : '✓ ОТБЕЛЯЗВАМ ' + t.toUpperCase();
     $('cntFill').style.width = '0';
     if (shootNow) $('cntSmall').textContent = 'после се отбелязва ' + t.toUpperCase();
-    else if (tap) $('cntSmall').textContent = 'само с натискане';
-    else startCount();
+    else if (tap) $('cntSmall').textContent = S.dbl ? 'натиска се два пъти' : 'само с натискане';
+    else if (S.photo) startCount();   // 24.12, собственикът: без снимка статусът се сменя само с натискане (сканира се и само за справка)
+    else $('cntSmall').textContent = 'натисни, за да се запише';
   }
   /** Зелено: срокът е далеч. Жълто: остават до 5 дни. Червено: минал. Синьо: няма срок. Същите прагове като в таблицата. */
   function dueCls(c) { var l = c.left; return l == null || !c.due ? 'blue' : l < 0 ? 'red' : l <= 5 ? 'yel' : 'green'; }
@@ -862,9 +1134,52 @@
   $('cnt').onclick = function () {
     if (S.card && S.target && needPhotoFor(S.card.st, S.target) && !S.photo) return shoot();
     if (Date.now() - shotAt < 700) return;   // двойно докосване при снимането да не запише веднага, без да се види снимката
-    stopCount(' '); confirmSet(false);
+    if (S.dbl && !S.waitConfirm) {
+      if (!sureAt) return sureOn();
+      if (Date.now() - sureAt < 500) return;   // бързо двойно докосване не е потвърждение
+    }
+    sureOff(); stopCount(' '); confirmSet(false);
   };
-  $('cancelBtn').onclick = function () { stopCount(); cardReq = null; goHome(); };
+  /** „← Назад“ (долу, горе и на телефона): от друго огледало към сканираното, иначе към началото. */
+  function cardBack() {
+    if (S.photo && S.target && !busyHere() && !S.waitConfirm) return leaveAsk();
+    leaveCard();
+  }
+  /** 1.4.0 (24.12): снимката е направена, но не е записано → пита, вместо да я изгуби мълчаливо. */
+  function leaveAsk() {
+    stopCount(); sureOff();
+    var to = S.target.toUpperCase();
+    $('leaveTitle').textContent = '№' + S.card.num + ' ОЩЕ НЕ Е „' + to + '“';
+    $('leaveSave').textContent = '✓ ЗАПИШИ ' + to;
+    $('leaveBox').hidden = false; beep('warn');
+  }
+  $('leaveSave').onclick = function () { $('leaveBox').hidden = true; confirmSet(false); };
+  $('leaveNo').onclick = function () { $('leaveBox').hidden = true; S.photo = ''; leaveCard(); };
+  /** Телефонът е заключен или е отворено друго приложение след снимката: НИЩО не се записва (24.12, собственикът), при връщане пита.
+      Картата и снимката се пазят и в телефона: ако междувременно приложението бъде затворено, пита при следващото отваряне. */
+  function draftSave() {
+    if (cur !== 'scrCard' || !S.photo || !S.card || !S.target) return;
+    var r = cardReq || {};
+    lsSet('draft', { at: Date.now(), who: S.name, req: r.code ? { code: r.code } : { num: S.card.num, ym: ymOf(S.card.sheet), sib: r.sib },
+                     card: S.card, target: S.target, skip: S.skip, photo: S.photo, dbl: S.dbl });
+  }
+  function draftDrop() { try { localStorage.removeItem(LS + 'draft'); } catch (e) {} }
+  /** При ново отваряне: последната снимка без запис (до 12 часа, само на същия човек). */
+  function draftAsk() {
+    var d = lsGet('draft', null); draftDrop();
+    if (!d || !d.card || !d.photo || d.who !== S.name || Date.now() - d.at > 432e5) return false;
+    cardReq = d.req; S.card = d.card; S.target = d.target; S.skip = d.skip; S.photo = d.photo; S.dbl = d.dbl;
+    S.pending = false; S.waitConfirm = ''; S.flash = ''; S.offline = false;
+    renderInfo(S.card); paintAction(); show('scrCard'); leaveAsk();
+    return true;
+  }
+  function leaveCard() {
+    if (rootCard) return backToRoot();
+    stopCount(); sureOff();
+    if (cardReq && cardReq.code) hush(cardReq.code, 15000, false);
+    cardReq = null; goHome();
+  }
+  $('cancelBtn').onclick = cardBack;
   $('otherBtn').onclick = function () {
     if (!S.card) return;   // картата още се зарежда
     var box = $('otherBox'), sug = S.card.sug || {};
@@ -884,7 +1199,7 @@
   var shotAt = 0;
   $('photoBtn').onclick = shoot;
   function shoot() {
-    if (!S.card || S.busy) return;
+    if (!S.card || busyHere()) return;
     stopCount();
     takePhoto(photoTip(S.card, S.target)).then(function (b64) { S.photo = b64; shotAt = Date.now(); show('scrCard'); paintAction(); },
                                                                    function () { show('scrCard'); paintAction(); });
@@ -894,17 +1209,21 @@
     if (r.code) return { code: r.code };
     return { num: S.card.num, ym: ymOf(S.card.sheet) };
   }
+  function setReq(auto) {
+    var c = S.card, rq = reqTarget();
+    rq.sid = newSid(); rq.expect = c.st; rq.to = S.target; rq.skip = S.skip; rq.auto = !!auto; rq.chg = (c.chg || []).length;
+    if (S.photo) rq.photo = S.photo;
+    return rq;
+  }
   function confirmSet(auto) {
-    if (S.busy || !S.card || !S.target) return;
+    if (busyHere() || !S.card || !S.target) return;
     if (needPhotoFor(S.card.st, S.target) && !S.photo) return;
     if (S.pending) {   // бързата карта: записът чака проверката на сървъра (обикновено 2-4 сек)
       S.waitConfirm = auto ? 'auto' : 'tap';
       $('cnt').disabled = true; $('cntSmall').textContent = 'проверява поръчката…';
       return;
     }
-    var c = S.card, rq = reqTarget();
-    rq.sid = newSid(); rq.expect = c.st; rq.to = S.target; rq.skip = S.skip; rq.auto = !!auto; rq.chg = (c.chg || []).length;
-    if (S.photo) rq.photo = S.photo;
+    var c = S.card, rq = setReq(auto);
     send('set', rq, { num: c.num, sheet: c.sheet, from: c.st, to: S.target });
   }
   /** Звукът при успех: всеки статус свой (по-нагоре и по-пълно = по-близо до края). */
@@ -913,47 +1232,117 @@
     if (op === 'problem' || op === 'question') return 'sent';
     return ({ 'Налично': 'nal', 'Готово': 'got', 'Опаковано': 'opak' })[info && info.to] || 'ok';
   }
-  /** Изпраща запис; без връзка → опашката в телефона. */
+  /** 1.4.0: новият статус влиза веднага и в списъка на телефона (иначе бързата карта показва стария до опресняване). */
+  function listSet(sheet, num, to) {
+    if (!S.list || !S.list.items) return;
+    S.list.items = S.list.items.filter(function (i) {
+      if (i.s !== sheet || i.n !== num) return true;
+      i.st = to; return to !== 'Опаковано';
+    });
+    lsSet('list', S.list);
+  }
+  /** 1.4.0: временна грешка (Google не отговори, сървърът е зает, твърде бързо): записът не се отказва, опитва се пак. */
+  function tempErr(j) { return j.level === 'retry' || (j.level === 'err' && (!!j.retry || /^ТВЪРДЕ (МНОГО ЗАЯВКИ|БЪРЗО)/.test(j.title || ''))); }
+  function infoKey(i) { return i ? i.sheet + '|' + i.num : ''; }
+  /** Записва се точно картата, която е на екрана. */
+  function busyHere() { return S.busy && S.card === S.busyCard; }
+  /** Сървърът прие записа (направо или от опашката). */
+  function saved(op, rq, info, j) {
+    if (op === 'set') draftDrop();
+    if (rq.code) { if (op === 'set' && info.to === 'Готово') delete quiet[rq.code]; else hush(rq.code, 60000, true); }
+    missFix(function (r) { return infoKey(r.info) === infoKey(info) && (r.op === 'set') === (op === 'set') && (op !== 'set' || pastSt(info.to, r.info.to)); });
+    if (op === 'set' && !j.proba && !j.test) { listSet(info.sheet, info.num, info.to); lastSet[infoKey(info)] = { at: Date.now(), to: info.to }; }
+  }
+  /** Изпраща запис; без връзка или при временна грешка → опашката в телефона. Ако човекът вече е на друг екран, резултатът не го прекъсва. */
   function send(op, rq, info) {
-    S.busy = true;
+    var card = S.card, done = function (j) {
+      var here = (cur === 'scrCard' || cur === 'scrIssue') && S.card === card;
+      if (j.level === 'err') { addRes(op, rq, info, j, Date.now()); if (here || cur === 'scrHome') goHome(); else { beep('err'); renderTop(); } return; }   // прозорецът казва какво да се направи
+      if (here && op !== 'set' && S.photo && S.target) {   // сигналът е пратен, а снимката за статуса още не е записана
+        note('✓ Изпратено до офиса'); show('scrCard'); paintAction(); return leaveAsk();
+      }
+      if (here) return result(j);
+      note(j.level === 'ok' ? '✓ ' + String(j.title || '').replace(/ ✓$/, '') : '');
+      if (cur === 'scrHome') renderList();
+    };
+    // друг запис още върви или чака за същото огледало → на опашката, в реда на сканиране
+    if (S.busy || S.queue.some(function (x) { return infoKey(x.info) === infoKey(info); })) {
+      enqueue(op, rq, info); beep('queued'); setTimeout(flushQueue, 50);
+      return result({ level: 'warn', title: '№' + (info.num || '') + ': ЧАКА РЕДА СИ', detail: 'Записано в телефона. Тръгва само след предишния запис.' });
+    }
+    S.busy = true; S.busyCard = card; S.busyInfo = info;
+    var free = function () { S.busy = false; S.busyCard = null; S.busyInfo = null; setTimeout(flushQueue, 50); };
     $('cnt').disabled = true; $('cntSmall').textContent = 'записва се…';
     api(op, rq, rq.photo ? 60000 : 30000).then(function (j) {
-      S.busy = false; lastRefresh = 0;
-      if ((j.level === 'ok' || j.level === 'warn') && rq.code) quiet[rq.code] = Date.now() + 60000;
-      if (j.level === 'update') return askUpdate(j);
-      if (j.level === 'retry') { enqueue(op, rq, info); beep('queued'); return result({ level: 'warn', title: 'СЪРВЪРЪТ Е ЗАЕТ', detail: 'Записано в телефона. Тръгва само след малко.' }); }
-      beep(j.level === 'ok' ? okSound(op, info) : j.level === 'warn' ? 'warn' : 'err');
-      result(j);
+      free(); lastRefresh = 0;
+      if (j.level === 'update') { enqueue(op, rq, info); return askUpdate(j); }   // записът чака обновяването, не се губи
+      if (tempErr(j)) { enqueue(op, rq, info); beep('queued'); return done({ level: 'warn', title: 'СЪРВЪРЪТ Е ЗАЕТ', detail: 'Записано в телефона (№' + (info.num || '') + '). Тръгва само след малко.' }); }
+      if (j.level === 'err' && op === 'set' && j.now_st && pastSt(j.now_st, rq.to)) j = { level: 'ok', title: '№' + info.num + ' ВЕЧЕ Е „' + j.now_st.toUpperCase() + '“ ✓', detail: 'Записано е от по-рано.' };
+      if (j.level === 'ok' || j.level === 'warn') saved(op, rq, info, j);
+      if (j.level !== 'err') beep(j.level === 'ok' ? okSound(op, info) : 'warn');
+      done(j);
     }).catch(function (e) {
-      S.busy = false;
-      if (e && e.handled) return;
+      free();
       enqueue(op, rq, info);
+      if (e && e.handled) return;   // спрян достъп: записът остава в телефона
       beep('queued');
-      result({ level: 'warn', title: 'НЯМА ВРЪЗКА', detail: 'Записано в телефона (№' + (info.num || '') + '). Тръгва само, щом има интернет. Виж „Днес“.' });
+      done({ level: 'warn', title: S.online ? 'СЪРВЪРЪТ НЕ ОТГОВОРИ' : 'НЯМА ВРЪЗКА', detail: 'Записано в телефона (№' + (info.num || '') + '). Тръгва само' + (S.online ? ' след малко' : ', щом има интернет') + '. Виж „Днес“.' });
     });
   }
 
   // ---------------------------------------------------------------- опашка без интернет
-  var flushing = false;
+  var flushing = false, QWAIT = [5, 15, 30, 60, 120, 300];   // сек до следващия опит след временна грешка
   function enqueue(op, rq, info) {
-    S.queue.push({ op: op, rq: rq, info: info, at: Date.now() });
+    if (op === 'set') draftDrop();   // вече е в опашката на телефона
+    S.queue.push({ op: op, rq: rq, info: info, at: Date.now(), who: S.name });
     if (!lsSet('queue', S.queue)) {   // пълна памет (много снимки без интернет): държи се до затваряне на приложението
       S.memFull = true;
     }
     renderTop();
   }
+  function addRes(op, rq, info, j, at) {
+    S.qres.unshift({ at: at, info: info, op: op, level: j.level, title: j.title, detail: j.detail, now: j.now_st || '', sid: rq.sid });
+    var k = 0; S.qres = S.qres.filter(function (r) { return r.level === 'err' && !r.fixed ? true : k++ < 30; }).slice(0, 80);   // незаписаните не се изместват от другите
+    lsSet('qres', S.qres);
+  }
+  /** Първият запис, на който му е време; записите за едно огледало вървят по ред. */
+  function nextItem() {
+    var now = Date.now(), held = {};
+    if (S.busy) held[infoKey(S.busyInfo)] = 1;
+    for (var i = 0; i < S.queue.length; i++) {
+      var it = S.queue[i], k = infoKey(it.info);
+      if (!held[k] && !(it.next > now && it.next < now + 600000)) return it;
+      held[k] = 1;
+    }
+    return null;
+  }
   function flushQueue() {
-    if (flushing || !S.queue.length || !S.key) return;
+    if (flushing || !S.queue.length || !S.key || (S.blocked && Date.now() - S.blocked < 300000)) return;
+    var item = nextItem(); if (!item) return;
     flushing = true;
-    var item = S.queue[0];
     api(item.op, item.rq, item.rq.photo ? 60000 : 30000).then(function (j) {
       flushing = false;
-      if (j.level === 'retry' || j.level === 'update') return;   // остава в телефона
-      S.queue.shift(); lsSet('queue', S.queue);
-      S.qres.unshift({ at: item.at, info: item.info, op: item.op, level: j.level, title: j.title, detail: j.detail, sid: item.rq.sid });
-      S.qres = S.qres.slice(0, 30); lsSet('qres', S.qres);
-      if (j.level === 'err') beep('err');
+      if (j.level === 'update') return;   // остава в телефона
+      if (tempErr(j)) {
+        item.tries = (item.tries || 0) + 1;
+        var w = QWAIT[Math.min(item.tries, QWAIT.length) - 1] * 1000;
+        item.next = Date.now() + w; lsSet('queue', S.queue);
+        setTimeout(flushQueue, w + 100); renderTop();
+        flushQueue();   // другите записи не чакат този
+        return;
+      }
+      S.queue = S.queue.filter(function (x) { return x !== item; });
+      if (lsSet('queue', S.queue)) S.memFull = false;
+      // статусът вече е точно този (отговорът на първия опит се е изгубил или офисът го е сложил): не е грешка
+      if (j.level === 'err' && item.op === 'set' && j.now_st && pastSt(j.now_st, item.rq.to)) j = { level: 'ok', title: '№' + item.info.num + ' вече е „' + j.now_st + '“', detail: '' };
+      if (j.level === 'ok' || j.level === 'warn') saved(item.op, item.rq, item.info, j);
+      addRes(item.op, item.rq, item.info, j, item.at);
+      bulkMark(item.rq.sid, j);
+      if (j.level === 'err' && !(cur === 'scrHome' && !S.bulk)) beep('err');   // на началния екран звукът идва с прозореца
+      lastRefresh = 0;
+      if (cur === 'scrHome') renderList();
       renderTop();
+      missAsk();
       flushQueue();
     }).catch(function () { flushing = false; });
   }
@@ -1087,7 +1476,7 @@
     }, function () { show('scrIssue'); });
   };
   $('issueSend').onclick = function () {
-    if (S.busy || !S.card) return;   // двойно натискане: един сигнал до офиса, не два
+    if (busyHere() || !S.card) return;   // двойно натискане: един сигнал до офиса, не два
     var chips = Array.prototype.filter.call($('issueChips').children, function (b) { return b.classList.contains('on'); }).map(function (b) { return b.textContent; });
     var text = chips.concat([$('issueText').value.trim()]).filter(String).join(': ');
     if (!text) { $('issueText').placeholder = 'Първо избери бутон отгоре или напиши какво има'; $('issueText').focus(); beep('warn'); return; }
@@ -1105,8 +1494,8 @@
   }
   function renderToday(list, ok) {
     var box = $('todayList'); clear(box);
-    S.queue.forEach(function (q) { addTodayItem(box, '⏳ ' + new Date(q.at).toTimeString().slice(0, 5) + ' №' + (q.info.num || '') + ' ' + todayWhat(q.info, q.op), 'чака връзка', null); });
-    S.qres.filter(function (r) { return r.level === 'err' && Date.now() - r.at < 864e5; }).forEach(function (r) {
+    S.queue.forEach(function (q) { addTodayItem(box, '⏳ ' + new Date(q.at).toTimeString().slice(0, 5) + ' №' + (q.info.num || '') + ' ' + todayWhat(q.info, q.op), S.online ? 'чака да се запише' : 'чака връзка', null); });
+    missList().forEach(function (r) {
       addTodayItem(box, '⚠️ №' + (r.info.num || '') + ' ' + todayWhat(r.info, r.op), (r.title || '') + ' ' + (r.detail || ''), null);
     });
     if (!ok) box.appendChild(el('div', 'muted', 'Няма връзка: показва само чакащите в телефона.'));
@@ -1153,11 +1542,11 @@
   }
   /** Новата версия е поела: презарежда само на началния екран и без чакащ запис. */
   function reloadIfNew() {
-    if (!newVer || S.busy || counting) return false;
+    if (!newVer || S.busy || counting || S.bulk || !$('missBox').hidden) return false;
     newVer = false; location.reload(); return true;
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').then(function (r) { swReg = r; lastUpd = Date.now(); r.update(); }, function () {});
+    navigator.serviceWorker.register('sw.js').then(function (r) { swReg = r; lastUpd = Date.now(); r.update().catch(function () {}); }, function () {});
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!hadCtrl) { hadCtrl = true; return; }   // първото пускане: не е нова версия
       newVer = true;

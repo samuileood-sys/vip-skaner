@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="bg" data-v="1.4.0">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,11 +20,36 @@
 </head>
 <body>
 <header class="top">
-  <b>ВИП СКЕНЕР</b>
+  <b id="topName">ВИП СКЕНЕР</b>
+  <button type="button" id="topBack" class="topBack" hidden>← Назад</button>
   <span id="topInfo"></span>
 </header>
 <div id="probaBar" class="proba" hidden>РЕЖИМ ПРОБА: статусите в таблицата не се сменят</div>
 <div id="queueBar" class="queue" hidden></div>
+<button type="button" id="badBar" class="badBar" hidden></button>
+
+<!-- 1.4.0: НЕЩО НЕ СЕ ЗАПИСА: какво да се повтори -->
+<div id="missBox" class="miss" role="alertdialog" aria-labelledby="missTitle" hidden>
+  <div class="missIn">
+    <div class="n" id="missTitle"></div>
+    <p id="missWhy"></p>
+    <h3>Какво да направиш:</h3>
+    <ol id="missSteps"></ol>
+    <p id="missMore" class="muted" hidden></p>
+    <button type="button" id="missGo" class="b bk big"></button>
+    <button type="button" id="missLater" class="b bg">По-късно</button>
+  </div>
+</div>
+
+<!-- 1.4.0: „Назад“ след снимка, без да е записано -->
+<div id="leaveBox" class="miss" role="alertdialog" aria-labelledby="leaveTitle" hidden>
+  <div class="missIn">
+    <div class="n nw" id="leaveTitle"></div>
+    <p>Снимката е направена, но още нищо не е записано.</p>
+    <button type="button" id="leaveSave" class="b bk big bgo"></button>
+    <button type="button" id="leaveNo" class="b bg">Излез без запис</button>
+  </div>
+</div>
 
 <!-- НЕ Е АКТИВИРАНО / ИНСТАЛИРАНЕ / ВЪТРЕШЕН БРАУЗЪР -->
 <main id="scrGate" class="scr" hidden>
@@ -47,6 +72,7 @@
 <!-- НАЧАЛО: камера, какво чака, ръчно търсене -->
 <main id="scrHome" class="scr" hidden>
   <div class="hello" id="hello" hidden></div>
+  <div class="hd bulkHd" id="bulkHd" hidden><div class="n">ПРИЕМАНЕ</div><div class="s">Всяко огледало, което сканираш, става НАЛИЧНО.</div></div>
   <div class="cam" id="camBox">
     <video id="video" playsinline muted autoplay></video>
     <div class="frame"></div><div class="laser"></div>
@@ -54,16 +80,23 @@
     <button id="torchBtn" class="torch" aria-label="Фенерче" hidden>🔦</button>
     <button id="camStart" class="camStart" hidden>Натисни, за да сканираш</button>
   </div>
-  <div class="row2">
+  <div class="row2" id="homeTop2">
     <button id="photoScanBtn" class="b bg">📷 Снимай баркода</button>
     <button id="todayBtn" class="b bg">Днес <span id="todayCnt"></span></button>
     <button id="helpBtn" class="b bg sq" aria-label="Помощ" hidden>?</button><!-- скрит от 19.12 по желание на собственика; кодът на помощта остава -->
   </div>
   <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
-  <h3>Чакат изработка (стъклото е тук)</h3>
+  <button type="button" id="bulkBtn" class="b sNal bulkBtn">📥 Дойдоха огледала: сканирай поред</button>
+  <!-- 1.4.0: приемане, много „Налично“ поред -->
+  <div id="bulkBox" class="bulk" hidden>
+    <div id="bulkCnt" class="bulkCnt"></div>
+    <button type="button" id="bulkEnd" class="b bg big">← Назад</button>
+    <div id="bulkList" class="list"></div>
+  </div>
+  <h3 id="waitH">Чакат изработка (стъклото е тук)</h3>
   <div id="waitList" class="list"></div>
   <div id="waitMore" class="muted"></div>
-  <div class="man">
+  <div class="man" id="manBox">
     <label for="manNum">Няма баркод? Потърси поръчката:</label>
     <div id="manSug" class="list sug" hidden></div>
     <div class="f">
@@ -84,16 +117,16 @@
   <div class="qbox" id="cardQ" hidden></div>
   <div class="tip" id="cardTip" hidden></div>
   <div id="photoBox" class="photoBox" hidden>
-    <div class="ptip" id="photoTip"></div>
     <img id="photoPrev" alt="">
-    <button id="photoBtn" class="b bk big">📷 СНИМАЙ</button>
+    <button id="photoBtn" class="b bg">📷 Снимай пак</button>
   </div>
   <!-- 1.3.0: главните бутони са закрепени долу на екрана, когато картата е по-дълга от екрана -->
   <div class="act" id="cardAct">
     <button id="cnt" class="cnt" hidden><div class="fill" id="cntFill"></div><span id="cntTxt"></span><small id="cntSmall"></small></button>
+    <div class="ptip" id="photoTip" hidden></div>
     <div class="btns" id="cardBtns1">
-      <button id="cancelBtn" class="b bg">Отказ</button>
       <button id="otherBtn" class="b bg">Друг статус ▾</button>
+      <button id="cancelBtn" class="b bg">← Назад</button>
     </div>
     <div id="otherBox" class="col" hidden></div>
   </div>
@@ -158,15 +191,20 @@
   <div class="help">
     <p><b>Сканирай</b> баркода на стикера. Приложението показва поръчката и предлага следващата стъпка.</p>
     <p><b>Горното поле е срокът:</b> зелено- има време, жълто- до 5 дни, червено- закъсняла (пише с колко дни). Черно: поръчката е ОТКАЗАНА, не я работи и питай офиса.</p>
-    <p><b>Зеленият бутон</b> пише какво се записва, напр. „ОТБЕЛЯЗВАМ НАЛИЧНО“. Натисни го или изчакай 15 сек. Докосване другаде спира броенето.</p>
+    <p><b>Зеленият бутон</b> пише какво се записва, напр. „ОТБЕЛЯЗВАМ НАЛИЧНО“. Статусът се сменя чак когато го натиснеш. Можеш да сканираш и само за да видиш поръчката.</p>
+    <p><b>След снимка</b> записва сам след 15 сек. Докосване другаде спира броенето: тогава натисни бутона. Заключиш ли телефона, нищо не се записва: като го отвориш, пита.</p>
     <p><b>Черен бутон без броене:</b> нещо не е обичайно (виж жълтото каре). Прочети и натисни сам.</p>
     <p><b>Картинката</b> на формата е до продукта и под бутоните. Докосни я за цял екран. „↔ обърнато“: обърната огледално по посоката.</p>
     <p><b>„Готово“:</b> включи LED и снимай цялото огледало под ъгъл (да не се вижда човек в него).</p>
     <p><b>„Опаковано“:</b> снимай цялото опаковано огледало. Номерът да се вижда.</p>
+    <p><b>Забравено „Готово“?</b> Отбележи „Готово“ и сканирай същия стикер пак. До 60 сек бутонът за следващия статус се натиска два пъти.</p>
+    <p><b>Няколко огледала в поръчката:</b> натисни някое, за да видиш изработката и статуса му. „← Назад“ връща към сканираното.</p>
+    <p><b>Дойдоха много огледала?</b> Натисни „Дойдоха огледала“ и ги сканирай едно след друго. Всяко става „Налично“. Накрая натисни „← Назад“.</p>
+    <p><b>Излезе „НЕ СТАНА“?</b> Огледалото не е записано. Направи каквото пише в прозореца. Червената лента стои, докато не го оправиш.</p>
     <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
     <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>
     <p><b>Стикер без баркод:</b> напиши № най-долу и избери поръчката от бутоните. Опакована или стара: избери и месеца.</p>
-    <p><b>Назад</b> на телефона или бутонът „Назад“/„Отказ“ връща към началото. Нищо не се записва.</p>
+    <p><b>Назад</b> на телефона или бутонът „← Назад“ връща към началото. Нищо не се записва.</p>
     <p><b>Пробен стикер</b> (0000000000): за упражнение, нищо не се записва.</p>
   </div>
   <p class="muted" id="helpVer"></p>
