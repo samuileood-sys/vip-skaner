@@ -203,3 +203,19 @@ textarea{width:100%;border:1px solid #bbb;border-radius:10px;padding:10px;font-s
 .bulk .bk-bad i{color:#8b0000}
 .missIn .n.nw{background:#f2c200;color:#1a1a1a}
 .b.bgo{background:#1e8a3c;color:#fff}
+/* 1.5.0: рамките: лента при приемане, знак в списъка, лента под горното поле на картата */
+.vh{background:#e6def5;color:#3f2680}
+.camMsg.say.two{padding:0;overflow:hidden}
+.camMsg.say.two div{padding:9px 12px}
+.camMsg.say.two .fb{color:#fff;font-size:17px}
+.fb.y{background:#1e8a3c}.fb.n{background:#c96a00}.fb.g{background:#5f6368}
+.li .fk{flex:0 0 auto;font-size:12px;font-weight:bold;color:#fff;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.fk.y{background:#1e8a3c}.fk.n{background:#c96a00}.fk.g{background:#5f6368}
+.li i.sub{display:block;font-style:normal;font-size:13px;color:#8a4300;margin-top:2px}
+#cardHd{position:relative;z-index:1}
+.strip{font-weight:bold;font-size:17px;line-height:1.3;padding:28px 14px 10px;border-radius:0 0 14px 14px;margin-top:-28px}
+.strip.y{background:#cfeed6;color:#0f5a27}.strip.n{background:#c96a00;color:#fff}.strip.g{background:#e3e5e8;color:#33373b}
+.cnt.fr{background:#5b3fa0}
+#bulkBox{order:2}
+.man.up{margin-top:0;order:1}
+.man .li .go{color:#1e6b34}

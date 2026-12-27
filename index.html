@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="bg" data-v="1.4.0">
+<html lang="bg" data-v="1.5.0">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -72,7 +72,7 @@
 <!-- НАЧАЛО: камера, какво чака, ръчно търсене -->
 <main id="scrHome" class="scr" hidden>
   <div class="hello" id="hello" hidden></div>
-  <div class="hd bulkHd" id="bulkHd" hidden><div class="n">ПРИЕМАНЕ</div><div class="s">Всяко огледало, което сканираш, става НАЛИЧНО.</div></div>
+  <div class="hd bulkHd" id="bulkHd" hidden><div class="n" id="bulkHdN">ПРИЕМАНЕ</div><div class="s" id="bulkHdS">Всяко огледало, което сканираш, става НАЛИЧНО.</div></div>
   <div class="cam" id="camBox">
     <video id="video" playsinline muted autoplay></video>
     <div class="frame"></div><div class="laser"></div>
@@ -87,6 +87,7 @@
   </div>
   <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
   <button type="button" id="bulkBtn" class="b sNal bulkBtn">📥 Дойдоха огледала: сканирай поред</button>
+  <button type="button" id="frameBtn" class="b vh bulkBtn" hidden>🔲 Готови рамки: сканирай поред</button><!-- 1.5.0 -->
   <!-- 1.4.0: приемане, много „Налично“ поред -->
   <div id="bulkBox" class="bulk" hidden>
     <div id="bulkCnt" class="bulkCnt"></div>
@@ -95,9 +96,13 @@
   </div>
   <h3 id="waitH">Чакат изработка (стъклото е тук)</h3>
   <div id="waitList" class="list"></div>
+  <h3 id="waitH2" hidden>Стъклото е тук, чака рамка</h3><!-- 1.5.0 -->
+  <div id="waitList2" class="list" hidden></div>
+  <h3 id="waitH3" hidden></h3><!-- 1.5.0: само докато има рамки със стар стикер -->
+  <div id="waitList3" class="list" hidden></div>
   <div id="waitMore" class="muted"></div>
   <div class="man" id="manBox">
-    <label for="manNum">Няма баркод? Потърси поръчката:</label>
+    <label for="manNum" id="manLbl">Няма баркод? Потърси поръчката:</label>
     <div id="manSug" class="list sug" hidden></div>
     <div class="f">
       <input id="manNum" inputmode="decimal" autocomplete="off" placeholder="№, напр. 160" maxlength="12">
@@ -110,6 +115,7 @@
 <!-- КАРТА: поръчката и предложението -->
 <main id="scrCard" class="scr" hidden>
   <div id="cardHd" class="hd"><div class="n" id="cardTitle"></div><div class="s" id="cardSub"></div></div>
+  <div id="cardFr" class="strip" hidden></div><!-- 1.5.0: готова ли е рамката -->
   <div id="cardWarn" class="warn" hidden></div>
   <div class="grid" id="cardGrid"></div>
   <button type="button" id="drwMini" class="mini" hidden aria-label="Чертежът на цял екран"></button>
@@ -200,6 +206,8 @@
     <p><b>Забравено „Готово“?</b> Отбележи „Готово“ и сканирай същия стикер пак. До 60 сек бутонът за следващия статус се натиска два пъти.</p>
     <p><b>Няколко огледала в поръчката:</b> натисни някое, за да видиш изработката и статуса му. „← Назад“ връща към сканираното.</p>
     <p><b>Дойдоха много огледала?</b> Натисни „Дойдоха огледала“ и ги сканирай едно след друго. Всяко става „Налично“. Накрая натисни „← Назад“.</p>
+    <p><b>Рамката е с монтирана LED лента?</b> Натисни „Готови рамки“ и сканирай стикера ѝ (пише РАМКА). Стикер без баркод: напиши № под камерата и натисни „Готова е“.</p>
+    <p><b>Готова ли е рамката?</b> Пише го при приемане и в картата: зелено- готова, оранжево- още не е. При огледало без LED не пише нищо.</p>
     <p><b>Излезе „НЕ СТАНА“?</b> Огледалото не е записано. Направи каквото пише в прозореца. Червената лента стои, докато не го оправиш.</p>
     <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
     <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>
