@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="bg" data-v="1.5.0">
+<html lang="bg" data-v="1.6.0">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -56,6 +56,7 @@
   <div class="gate">
     <h2 id="gateTitle"></h2>
     <p id="gateText"></p>
+    <div id="gateDay" class="dayR" hidden></div><!-- 1.6.0: резултатите в края на смяната -->
     <ol id="gateSteps"></ol>
     <div class="col">
       <button id="gateBtn1" class="b bk big" hidden></button>
@@ -72,6 +73,12 @@
 <!-- НАЧАЛО: камера, какво чака, ръчно търсене -->
 <main id="scrHome" class="scr" hidden>
   <div class="hello" id="hello" hidden></div>
+  <div class="shiftAt" id="shiftAt" hidden></div><!-- 1.6.0: кога е започнал смяната -->
+  <div id="lateN" class="lateN" hidden></div>
+  <button type="button" id="finBtn" class="b bk big" hidden>🏁 Приключвам смяната</button>
+  <div id="lunchBox" class="lunch" hidden><span><i id="lunchL">Почивка, остават</i><b id="lunchT"></b></span><button type="button" id="lunchEnd" class="b bg">Върнах се</button></div>
+  <button type="button" id="lunchMore" class="b bk big" hidden>+15 минути (отработват се в петък)</button>
+  <div id="lockBox" class="lockBox"><h2 id="lockT"></h2><p>Сканирай личния си баркод на работното си място, за да започнеш работа.</p></div><!-- 1.6.0 -->
   <div class="hd bulkHd" id="bulkHd" hidden><div class="n" id="bulkHdN">ПРИЕМАНЕ</div><div class="s" id="bulkHdS">Всяко огледало, което сканираш, става НАЛИЧНО.</div></div>
   <div class="cam" id="camBox">
     <video id="video" playsinline muted autoplay></video>
@@ -80,14 +87,18 @@
     <button id="torchBtn" class="torch" aria-label="Фенерче" hidden>🔦</button>
     <button id="camStart" class="camStart" hidden>Натисни, за да сканираш</button>
   </div>
+  <p id="lockN" class="lockN">Баркодът не се чете? Кажи на офиса, оттам ще те пуснат.</p>
   <div class="row2" id="homeTop2">
     <button id="photoScanBtn" class="b bg">📷 Снимай баркода</button>
     <button id="todayBtn" class="b bg">Днес <span id="todayCnt"></span></button>
     <button id="helpBtn" class="b bg sq" aria-label="Помощ" hidden>?</button><!-- скрит от 19.12 по желание на собственика; кодът на помощта остава -->
   </div>
   <input id="photoScanIn" type="file" accept="image/*" capture="environment" hidden>
+  <button type="button" id="mgrBtn" class="b bk bulkBtn" hidden>📋 Управление</button><!-- 1.6.0: само „управление“ в „Хора“ -->
   <button type="button" id="bulkBtn" class="b sNal bulkBtn">📥 Дойдоха огледала: сканирай поред</button>
   <button type="button" id="frameBtn" class="b vh bulkBtn" hidden>🔲 Готови рамки: сканирай поред</button><!-- 1.5.0 -->
+  <button type="button" id="lunchBtn" class="b bg bulkBtn" hidden>☕ Почивка</button>
+  <button type="button" id="crewBtn" class="b bg bulkBtn" hidden>👥 Кой е на работа</button><!-- 1.6.0: само при „винаги“ -->
   <!-- 1.4.0: приемане, много „Налично“ поред -->
   <div id="bulkBox" class="bulk" hidden>
     <div id="bulkCnt" class="bulkCnt"></div>
@@ -102,7 +113,7 @@
   <div id="waitList3" class="list" hidden></div>
   <div id="waitMore" class="muted"></div>
   <div class="man" id="manBox">
-    <label for="manNum" id="manLbl">Няма баркод? Потърси поръчката:</label>
+    <label for="manNum" id="manLbl">Баркодът не се чете? Потърси поръчката:</label>
     <div id="manSug" class="list sug" hidden></div>
     <div class="f">
       <input id="manNum" inputmode="decimal" autocomplete="off" placeholder="№, напр. 160" maxlength="12">
@@ -185,10 +196,54 @@
 
 <!-- ДНЕС -->
 <main id="scrToday" class="scr" hidden>
+  <div id="todayDay" class="dayR" hidden></div>
   <h3>Днес сканирани</h3>
   <div id="todayList" class="today"></div>
   <p class="muted">„Отмени“ връща стария статус в мастера и в производството и спира мейла. След като мейлът е тръгнал, отменя само офисът.</p>
   <button id="todayBack" class="b bk big">Назад</button>
+</main>
+
+<!-- 1.6.0: УПРАВЛЕНИЕ (само Самуил) -->
+<main id="scrMgr" class="scr" hidden>
+  <div id="mgCrewBox" hidden><h3>Днес на работа</h3><div id="mgOn" class="crew"></div><div id="mgOffBox"><h3>Не са на работа</h3><div id="mgOff" class="crew"></div></div><div id="mgFreeBox"><h3>Без личен баркод, работят винаги</h3><div id="mgFree" class="crew"></div></div>
+    <button type="button" id="mgAll" class="b bg blk">Блокирай всички с личен баркод</button></div>
+  <h3>Поръчки с движение</h3>
+  <div class="seg" id="mgDays"><button data-b="0">Днес</button><button data-b="1">Вчера</button><button data-b="7">7 дни</button></div>
+  <div class="man mgFind"><div class="f">
+    <input id="mgNum" inputmode="decimal" autocomplete="off" placeholder="№" maxlength="12" aria-label="Номер на поръчка">
+    <select id="mgMonth" aria-label="Месец"></select>
+    <button id="mgGo" class="b bk">Покажи</button>
+  </div></div>
+  <div class="seg sm" id="mgFlt"><button data-f=""></button><button data-f="ns"></button><button data-f="pic"></button></div>
+  <div id="mgList" class="list"></div>
+</main>
+<main id="scrWork" class="scr" hidden>
+  <div class="hd grey"><div class="n" id="wkN"></div><div class="s" id="wkS"></div></div>
+  <div id="wkBox"></div>
+</main>
+<main id="scrMper" class="scr" hidden>
+  <div class="hd grey" id="mpHd"><div class="n" id="mpN"></div><div class="s" id="mpS"></div></div>
+  <div id="mpLate" class="lateN" hidden></div>
+  <div class="btns" id="mpBtns"></div>
+  <div id="mpDay" class="dayR" hidden></div>
+  <div id="mpMon"></div>
+</main>
+<main id="scrMord" class="scr" hidden>
+  <div class="hd" id="moHd"><div class="n" id="moN"></div><div class="s" id="moS"></div></div>
+  <div id="moInfo"></div>
+  <div id="moMail" class="tip" hidden></div>
+  <div id="moSetBox"><h3>Смени статуса</h3><div class="btns" id="moSet"></div></div>
+  <div id="moPics" class="moPics"></div>
+  <h3>Движение</h3>
+  <div id="moMv" class="today"></div>
+</main>
+
+<!-- 1.6.0: КОЙ Е НА РАБОТА (Самуил и Ива) -->
+<main id="scrCrew" class="scr" hidden>
+  <h3>Днес на работа</h3>
+  <div id="crewList" class="crew"></div>
+  <p class="muted">„Пусни“: без сканиране, до края на работния ден (след него и през уикенда: 1 час). „Удължи“: още 1 час.</p>
+  <button id="crewBack" class="b bk big">Назад</button>
 </main>
 
 <!-- ПОМОЩ -->
@@ -202,16 +257,17 @@
     <p><b>Черен бутон без броене:</b> нещо не е обичайно (виж жълтото каре). Прочети и натисни сам.</p>
     <p><b>Картинката</b> на формата е до продукта и под бутоните. Докосни я за цял екран. „↔ обърнато“: обърната огледално по посоката.</p>
     <p><b>„Готово“:</b> включи LED и снимай цялото огледало под ъгъл (да не се вижда човек в него).</p>
-    <p><b>„Опаковано“:</b> снимай цялото опаковано огледало. Номерът да се вижда.</p>
+    <p><b>„Опаковано“:</b> сложи огледалото върху бъбъла и го снимай цялото, преди да го увиеш. Номерът да се вижда. После го увий с пяна и бъбъл.</p>
     <p><b>Забравено „Готово“?</b> Отбележи „Готово“ и сканирай същия стикер пак. До 60 сек бутонът за следващия статус се натиска два пъти.</p>
     <p><b>Няколко огледала в поръчката:</b> натисни някое, за да видиш изработката и статуса му. „← Назад“ връща към сканираното.</p>
     <p><b>Дойдоха много огледала?</b> Натисни „Дойдоха огледала“ и ги сканирай едно след друго. Всяко става „Налично“. Накрая натисни „← Назад“.</p>
-    <p><b>Рамката е с монтирана LED лента?</b> Натисни „Готови рамки“ и сканирай стикера ѝ (пише РАМКА). Стикер без баркод: напиши № под камерата и натисни „Готова е“.</p>
+    <p><b>Рамката е с монтирана LED лента?</b> Натисни „Готови рамки“ и сканирай стикера ѝ (пише РАМКА). Огледало на две части: сканирай веднъж, когато и двете рамки са готови. Баркодът не се чете: напиши № под камерата и натисни „Готова е“.</p>
     <p><b>Готова ли е рамката?</b> Пише го при приемане и в картата: зелено- готова, оранжево- още не е. При огледало без LED не пише нищо.</p>
     <p><b>Излезе „НЕ СТАНА“?</b> Огледалото не е записано. Направи каквото пише в прозореца. Червената лента стои, докато не го оправиш.</p>
     <p><b>Сгрешил си?</b> „Днес“ → „Отмени“, докато мейлът до клиента не е тръгнал (3 часа).</p>
-    <p><b>Няма интернет?</b> Сканирай спокойно. Пази се в телефона и тръгва сам.</p>
-    <p><b>Стикер без баркод:</b> напиши № най-долу и избери поръчката от бутоните. Опакована или стара: избери и месеца.</p>
+    <p><b>Интернет:</b> телефонът трябва винаги да е свързан с интернет.</p>
+    <p><b>Почивка:</b> имаш 30 минути на ден за хранене, почивка и лични неща. Ползвай ги наведнъж или на части. Натисни „Почивка“, а като се върнеш: „Върнах се“. Ако искаш още време, натисни „+15 минути“: отработваш ги в петък. Тоалетна и вода не се броят.</p>
+    <p><b>Баркодът не се чете?</b> Напиши № най-долу и избери поръчката от бутоните. Опакована или стара: избери и месеца.</p>
     <p><b>Назад</b> на телефона или бутонът „← Назад“ връща към началото. Нищо не се записва.</p>
     <p><b>Пробен стикер</b> (0000000000): за упражнение, нищо не се записва.</p>
   </div>
